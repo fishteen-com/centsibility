@@ -1,0 +1,517 @@
+{% extends "base.html" %}
+{% from "_glossary.html" import col_tip, column_guide %}
+{% block title %}Plan, Withdrawals &amp; Audit Ledger — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Plan, Withdrawals &amp; Audit Ledger</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary small" href="/export/workbook.xlsx">Export Excel (.xlsx)</a>
+    <a class="btn btn-secondary small" href="/export/ledger.csv">Export CSV</a>
+  </div>
+</div>
+
+<details class="section-card" id="trade-ticket-drawer" {% if ticket_open %}open{% endif %}>
+  <summary>
+    <div class="ticket-summary-bar">
+      <span>
+        Actionable Trade Ticket — Exact Lots to Sell
+        <span class="badge badge-info">{{ plan.strategy | label }}</span>
+      </span>
+      <span class="ticket-summary-meta">
+        <span>Runway: <strong>{{ plan.current_runway_months }} → {{ plan.post_sale_runway_months }} mo</strong></span>
+        <span>Raise: <strong>{{ plan.target_net_cash_to_raise_usd | money }}</strong></span>
+        <span>Net G/L: <strong class="{% if plan.total_net_gain_loss_usd >= 0 %}gain{% else %}loss{% endif %}">{{ plan.total_net_gain_loss_usd | money(signed=True) }}</strong></span>
+        <span>Est. Tax: <strong>{{ plan.est_total_tax_delta_usd | money }}</strong></span>
+      </span>
+    </div>
+  </summary>
+
+  <div class="section-body">
+    <div class="grid">
+      <div class="card">
+        <div class="muted">Current Cash / Treasury Buffer</div>
+        <div class="stat">{{ plan.current_cash_usd | money }}</div>
+        <div class="muted">{{ plan.current_runway_months }} mo runway (at {{ plan.monthly_spending_usd | money }}/mo · <a href="/setup/spending">Spending</a>)</div>
+      </div>
+      <div class="card">
+        <div class="muted">Target Buffer ({{ plan.target_buffer_months }} mo)</div>
+        <div class="stat">{{ plan.target_cash_usd | money }}</div>
+        <div class="muted">Need to raise: <strong>{{ plan.target_net_cash_to_raise_usd | money }}</strong> net</div>
+      </div>
+      <div class="card">
+        <div class="muted">{{ col_tip('gross-sale', 'Recommended Gross Sale', 'Total taxable brokerage market value to sell so proceeds minus estimated Fed + State tax hit your net cash target.') }}</div>
+        <div class="stat">{{ plan.total_gross_proceeds_usd | money }}</div>
+        <div class="muted">Est. Fed + State Tax: <strong>{{ plan.est_total_tax_delta_usd | money }}</strong> · G/L <strong class="{% if plan.total_net_gain_loss_usd >= 0 %}gain{% else %}loss{% endif %}">{{ plan.total_net_gain_loss_usd | money(signed=True) }}</strong></div>
+      </div>
+      <div class="card">
+        <div class="muted">Post-Sale Cash Buffer</div>
+        <div class="stat gain">{{ plan.post_sale_cash_usd | money }}</div>
+        <div class="muted">{{ plan.post_sale_runway_months }} mo runway (+{{ plan.net_cash_to_buffer_usd | money }} net)</div>
+      </div>
+      {% if plan.aca_target_ceiling_usd is not none %}
+      <div class="card">
+        <div class="muted">{{ col_tip('aca-headroom', 'ACA Target MAGI Headroom', 'Remaining room below your ACA Marketplace target FPL ceiling after YTD income + this trade ticket\'s realized gains (net losses capped at -$3,000/yr per IRS §1211(b)).') }}</div>
+        <div class="stat {% if plan.aca_headroom_remaining_usd < 0 %}loss{% else %}gain{% endif %}">{{ plan.aca_headroom_remaining_usd | money(signed=True) }}</div>
+        <div class="muted">MAGI {{ plan.aca_projected_magi_usd | money }} / {{ plan.aca_target_ceiling_usd | money }}</div>
+      </div>
+      {% endif %}
+    </div>
+
+    <p class="muted intro-lead">
+      <strong>Today's one-time cash top-up ticket:</strong> Choose how much cash to raise today and which taxable lots to sell.
+    </p>
+    <form method="get" action="/withdrawals" class="row" data-auto-submit="select">
+      <input type="hidden" name="submitted" value="1">
+      <label>
+        Target Cash Buffer (Months)
+        <input type="number" name="target_months" min="0" max="60" value="{{ params.target_months }}">
+      </label>
+      <label>
+        Or Custom Net Cash to Raise (USD)
+        <input type="text" name="custom_raise" placeholder="auto from buffer gap" value="{{ params.custom_raise }}">
+      </label>
+      <label>
+        Sale Date
+        <input type="date" name="sale_date" value="{{ plan.sale_date.isoformat() }}">
+      </label>
+      <label>
+        Lot Selection Strategy
+        <select name="strategy">
+          <option value="tax_aca_optimized" {% if plan.strategy.value == 'tax_aca_optimized' %}selected{% endif %}>Tax &amp; ACA Optimized (Loss → LT High-Basis)</option>
+          <option value="gain_neutral" {% if plan.strategy.value == 'gain_neutral' %}selected{% endif %}>Gain-Neutral (Pair Losses &amp; Gains ≈ $0 Net)</option>
+          <option value="zero_loss_high_basis" {% if plan.strategy.value == 'zero_loss_high_basis' %}selected{% endif %}>Zero-Loss / High-Basis Only (Skip Loss Lots)</option>
+          <option value="tax_gain_harvest" {% if plan.strategy.value == 'tax_gain_harvest' %}selected{% endif %}>Tax-Gain Harvest (Fill 0% Fed LTCG / ACA Room)</option>
+          <option value="concentrated_derisk" {% if plan.strategy.value == 'concentrated_derisk' %}selected{% endif %}>De-Risk Concentrated Stock First</option>
+          <option value="tax_loss_then_high_basis" {% if plan.strategy.value == 'tax_loss_then_high_basis' %}selected{% endif %}>Tax-Loss Harvest → High-Basis</option>
+          <option value="fifo" {% if plan.strategy.value == 'fifo' %}selected{% endif %}>FIFO (Oldest Lots First)</option>
+        </select>
+      </label>
+      <label>
+        Priority Stock to De-Risk (optional)
+        <select name="priority_symbol">
+          <option value="">None (all tickers)</option>
+          {% for sym in available_symbols %}
+          <option value="{{ sym }}" {% if plan.priority_symbol == sym %}selected{% endif %}>{{ sym }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        YTD Ordinary Income (USD)
+        <input type="text" name="ytd_ordinary" value="{{ params.ytd_ordinary }}">
+      </label>
+      <label>
+        YTD Realized LTCG (USD)
+        <input type="text" name="ytd_ltcg" value="{{ params.ytd_ltcg }}">
+      </label>
+      <label class="check-row">
+        <input type="checkbox" name="gross_up" value="true" {% if plan.gross_up_for_tax %}checked{% endif %}> Gross up for Fed + State tax
+      </label>
+      <button type="submit">Build Trade Ticket</button>
+    </form>
+
+    {% for w in plan.warnings %}
+    <div class="banner banner-warn">{{ w }}</div>
+    {% endfor %}
+
+    {% if not available_symbols %}
+    <div class="banner banner-warn">
+      No taxable brokerage lots entered yet. Upload or add lots under <a href="/setup/lots">Set Up → Taxable Lots</a> to generate a lot-by-lot trade ticket.
+    </div>
+    {% elif plan.target_net_cash_to_raise_usd <= 0 %}
+    <div class="banner banner-ok">
+      Your current Cash / Treasury buffer ({{ plan.current_cash_usd | money }}) already covers your {{ plan.target_buffer_months }}-month target ({{ plan.target_cash_usd | money }}). Enter a custom amount above if you want to model an extra withdrawal or stock de-risk sale.
+    </div>
+    {% else %}
+    <div class="table-wrap mb-1">
+      <table class="sortable">
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>Symbol</th>
+            <th>Lot # / Acquired</th>
+            <th>Term</th>
+            <th class="num">Shares to Sell</th>
+            <th class="num">% of Lot</th>
+            <th class="num">Price</th>
+            <th class="num">Gross Proceeds</th>
+            <th class="num">Cost Basis</th>
+            <th class="num">Realized Gain/Loss</th>
+            <th>Why Selected</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in plan.trades %}
+          <tr>
+            <td>{{ t.account_name }}</td>
+            <td><strong>{{ t.symbol }}</strong></td>
+            <td>{% if t.lot_number %}<code>{{ t.lot_number }}</code> · {% endif %}{{ t.acquired_date }}</td>
+            <td>
+              <span class="badge {% if t.term == 'long' %}badge-ok{% endif %}">{{ t.term|upper }}</span>
+              {% if t.days_to_long_term is not none and t.days_to_long_term <= 45 %}
+              <span class="badge badge-err">{{ t.days_to_long_term }}d to LT</span>
+              {% endif %}
+            </td>
+            <td class="num"><strong>{{ t.shares_to_sell }}</strong> <span class="muted">/ {{ t.total_shares }}</span></td>
+            <td class="num">{{ t.pct_of_lot }}%</td>
+            <td class="num">{{ t.unit_price_usd | money }}</td>
+            <td class="num"><strong>{{ t.gross_proceeds_usd | money }}</strong></td>
+            <td class="num">{{ t.cost_basis_usd | money }}</td>
+            <td class="num {% if t.realized_gain_loss_usd >= 0 %}gain{% else %}loss{% endif %}">{{ t.realized_gain_loss_usd | money(signed=True) }}</td>
+            <td class="muted">{{ t.reason }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="7">Totals (Fed Tax {{ plan.est_fed_tax_delta_usd | money }} · {{ bundle.config.household.state if bundle and bundle.config else 'State' }} Tax {{ plan.est_ca_tax_delta_usd | money }} · Net Cash {{ plan.net_cash_to_buffer_usd | money }})</th>
+            <th class="num">{{ plan.total_gross_proceeds_usd | money }}</th>
+            <th class="num">{{ plan.total_cost_basis_usd | money }}</th>
+            <th class="num {% if plan.total_net_gain_loss_usd >= 0 %}gain{% else %}loss{% endif %}">{{ plan.total_net_gain_loss_usd | money(signed=True) }}</th>
+            <th></th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    {% if cash_accounts %}
+    <form method="post" action="/withdrawals/record-sale" class="row" data-confirm="Record this executed sale? This will decrement the selected taxable lots and credit the chosen cash account.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="trades_json" value="{{ trades_json }}">
+      <input type="hidden" name="net_cash_usd" value="{{ plan.net_cash_to_buffer_usd }}">
+      <input type="hidden" name="sale_nonce" value="{{ sale_nonce }}">
+      <label>
+        Deposit Net Cash Into
+        <select name="cash_account_id" required>
+          {% for ca in cash_accounts %}
+          <option value="{{ ca.id }}">{{ ca.name }} ({{ ca.balance_usd | money }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="secondary">Record Executed Sale (Update Lots &amp; Credit Cash)</button>
+    </form>
+    {% else %}
+    <div class="banner">
+      Add a Cash / Treasury account under <a href="/setup/accounts">Set Up → Accounts</a> to enable 1-click recording of executed sales into your cash buffer.
+    </div>
+    {% endif %}
+    {% endif %}
+  </div>
+</details>
+
+<h2 id="audit-ledger">Deterministic Year-by-Year Audit Ledger &amp; Withdrawal Playbook</h2>
+<p class="muted intro-lead">
+  <strong>Multi-year simulation policy &amp; session what-ifs:</strong> Adjust how the 30+ year solver handles lot selection, cash buffer floor, ACA cap, and home scenarios.
+  {% if preset == 'aca_roth' %}<strong>Year 1 is expanded below</strong> to highlight ACA MAGI headroom and Roth conversion limits.{% endif %}
+</p>
+
+<form method="post" action="/scenarios/update" class="row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+  <input type="hidden" name="next_path" value="{{ request.url.path }}">
+  <label>
+    Lot Strategy (Multi-Year)
+    <select name="lot_strategy">
+      <option value="tax_aca_optimized" {% if plan.strategy.value == 'tax_aca_optimized' %}selected{% endif %}>Tax &amp; ACA Optimized</option>
+      <option value="gain_neutral" {% if plan.strategy.value == 'gain_neutral' %}selected{% endif %}>Gain-Neutral (≈ $0 Net)</option>
+      <option value="zero_loss_high_basis" {% if plan.strategy.value == 'zero_loss_high_basis' %}selected{% endif %}>Zero-Loss / High-Basis</option>
+      <option value="tax_gain_harvest" {% if plan.strategy.value == 'tax_gain_harvest' %}selected{% endif %}>Tax-Gain Harvest (0% Fed LTCG)</option>
+      <option value="tax_loss_then_high_basis" {% if plan.strategy.value == 'tax_loss_then_high_basis' %}selected{% endif %}>Tax-Loss → High-Basis</option>
+      <option value="fifo" {% if plan.strategy.value == 'fifo' %}selected{% endif %}>FIFO (Oldest First)</option>
+    </select>
+  </label>
+  <label>
+    Cash Buffer Floor (Mo)
+    <input type="number" name="cash_buffer_months" min="0" max="60" value="{{ scenario.cash_buffer_months }}" title="0 = spend cash first; e.g. 18 = protect &amp; ACA-safely refill an 18-month rolling cash buffer">
+  </label>
+  <label>
+    ACA 8.5% Cap Sensitivity
+    <select name="enhanced_8_5_cap">
+      <option value="false" {% if not scenario.enhanced_8_5_cap %}selected{% endif %}>Post-2025 400% FPL Cliff (Default)</option>
+      <option value="true" {% if scenario.enhanced_8_5_cap %}selected{% endif %}>Enhanced 8.5% Cap Restored</option>
+    </select>
+  </label>
+  <label>
+    Early Mortgage Payoff Year
+    <input type="number" name="primary_payoff_year" min="2026" max="2060" value="{{ scenario.primary_payoff_year or '' }}" placeholder="Keep mortgage">
+  </label>
+  <label>
+    Sell Primary Home Year
+    <input type="number" name="sell_home_year" min="2026" max="2070" value="{{ scenario.sell_home_year or '' }}" placeholder="Keep home">
+  </label>
+  <label>
+    Post-Sale Housing ($/mo)
+    <input type="text" name="post_sale_monthly_housing_usd" value="{{ scenario.post_sale_monthly_housing_usd if scenario.post_sale_monthly_housing_usd else '' }}" placeholder="e.g. 4500">
+  </label>
+  <button type="submit">Recalculate Plan</button>
+</form>
+
+{% if bundle and bundle.error %}
+<div class="banner banner-warn">{{ bundle.error }}</div>
+{% elif not bundle or not bundle.deterministic %}
+<div class="banner banner-warn">Complete your plan setup on the <a href="/">Dashboard</a> to generate the multi-year audit ledger.</div>
+{% else %}
+<div class="table-wrap">
+  <table id="plan-ledger-table" class="sortable" data-preset="{{ preset }}">
+    <thead>
+      <tr>
+        <th>Year</th>
+        <th>Ages</th>
+        <th>{{ col_tip('aca-mode', 'ACA Mode', 'How the solver handled pre-65 ACA Marketplace MAGI: ACA Capped stays under your target FPL ceiling; Medicare (65+) means ACA no longer applies; Uncapped / Over 400% Cliff ran without a MAGI cap.') }}</th>
+        <th class="num">{{ col_tip('total-spend', 'Total Spend', 'Annual living expenses + primary housing outflow (excludes taxes, ACA premiums, and IRMAA).', '/setup/spending') }}</th>
+        <th class="num">{{ col_tip('fixed-inflows', 'Fixed Inflows', 'Cash arriving before discretionary sales: earned income, Social Security, Treasury interest, dividends, positive rental CF, and RMDs. Click a row for full breakdown.') }}</th>
+        <th class="num">{{ col_tip('withdrawals', 'Withdrawals', 'Discretionary portfolio cash drawn across Cash, Taxable, Traditional, Roth, and HSA (excludes mandatory RMDs already counted in Fixed Inflows).') }}</th>
+        <th class="num">{{ col_tip('taxable-gl', 'Taxable G/L', 'Expected realized ST + LT capital gain or loss from Taxable Brokerage lots sold under the selected lot strategy.') }}</th>
+        <th class="num">{{ col_tip('fed-tax', 'Fed Tax', 'Total Federal income tax + LTCG + NIIT + early penalties minus Foreign Tax Credit.') }}</th>
+        {% set _st_code = bundle.config.household.state if bundle and bundle.config else 'State' %}
+        <th class="num">{{ col_tip('ca-tax', _st_code ~ ' Tax', 'Total State (+ optional local) income tax based on your state of residence.') }}</th>
+        <th class="num">{{ col_tip('aca-irmaa', 'ACA / Medicare', 'ACA Marketplace net Silver premium (pre-65) plus Medicare Part B & IRMAA surcharge (65+).') }}</th>
+        <th class="num">{{ col_tip('net-worth', 'Ending Net Worth', 'Ending investable portfolio plus primary residence home equity.') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in bundle.deterministic.rows %}
+      {% set s = r.solve_result %}
+      {% set a = s.aca_result %}
+      {% set rs = s.ending_portfolio.roth_state %}
+      {% set tax_gl = s.taxable_net_gain_loss_usd %}
+      {% set living_non_housing = r.total_spending_usd - r.primary_housing_outflow_usd %}
+      {% set disc_withdrawals = s.withdrawal_cash_treasury_usd + s.withdrawal_taxable_gross_usd + s.withdrawal_traditional_penalty_free_usd + s.withdrawal_traditional_penalized_usd + s.withdrawal_roth_usd + s.withdrawal_hsa_usd %}
+      {% set total_sources = s.fixed_cash_inflows_usd + disc_withdrawals %}
+      {% set total_uses = r.total_spending_usd + s.rental_outflow_usd + s.tax_result.federal_total_tax + s.tax_result.ca_total_tax + a.net_premium_annual_usd + s.tax_result.irmaa.total_medicare_part_b_and_irmaa_annual_usd + s.reinvested_surplus_usd %}
+      {% set auto_open_row = (preset == 'aca_roth' and loop.first) %}
+      <tr class="year-row {% if auto_open_row %}is-expanded{% endif %}" data-detail-id="year-detail-{{ r.year }}">
+        <td data-sort="{{ r.year }}">
+          <button type="button" class="row-expand-btn" aria-expanded="{{ 'true' if auto_open_row else 'false' }}" aria-controls="year-detail-{{ r.year }}" title="Expand funding &amp; tax breakdown">{% if auto_open_row %}▾{% else %}▸{% endif %}</button>
+          <strong>{{ r.year }}</strong>
+          {% if r.home_sale_net_proceeds_usd > 0 %}
+          <span class="badge badge-ok" title="Sold home: net proceeds {{ r.home_sale_net_proceeds_usd | money }}, taxable gain {{ r.home_sale_taxable_gain_usd | money }}">SOLD</span>
+          {% endif %}
+        </td>
+        <td>{{ r.member_ages | join("/") }}</td>
+        <td>
+          <span class="badge badge-{{ s.aca_mode_tone }}" title="Internal solver mode: {{ s.regime_used }}">{{ s.aca_mode_label }}</span>
+        </td>
+        <td class="num">{{ r.total_spending_usd | money }}</td>
+        <td class="num">{{ s.fixed_cash_inflows_usd | money }}</td>
+        <td class="num">{{ s.discretionary_withdrawals_usd | money }}</td>
+        <td class="num {% if tax_gl > 0 %}gain{% elif tax_gl < 0 %}loss{% else %}muted{% endif %}">{{ tax_gl | money(signed=True) }}</td>
+        <td class="num">{{ s.tax_result.federal_total_tax | money }}</td>
+        <td class="num">{{ s.tax_result.ca_total_tax | money }}</td>
+        <td class="num">{{ (a.net_premium_annual_usd + s.tax_result.irmaa.total_medicare_part_b_and_irmaa_annual_usd) | money }}</td>
+        <td class="num"><strong>{{ r.ending_net_worth_usd | money }}</strong></td>
+      </tr>
+
+      <tr id="year-detail-{{ r.year }}" class="detail-row {% if auto_open_row %}is-open{% endif %}" {% if not auto_open_row %}hidden{% endif %}>
+        <td colspan="11" class="detail-cell">
+          <div class="recon-grid">
+            <div class="recon-card">
+              <h3>1. Funding Sources ({{ r.year }})</h3>
+              <table class="recon-table">
+                <tbody>
+                  {% if s.inflow_earned_income_usd > 0 %}
+                  <tr><td>Earned Income</td><td class="num">{{ s.inflow_earned_income_usd | money }}</td></tr>
+                  {% endif %}
+                  {% if s.inflow_social_security_usd > 0 %}
+                  <tr><td>Social Security (Gross)</td><td class="num">{{ s.inflow_social_security_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr><td>US Treasury / Cash Interest</td><td class="num">{{ s.inflow_treasury_interest_usd | money }}</td></tr>
+                  <tr><td>Taxable Qualified Dividends</td><td class="num">{{ s.inflow_qualified_dividends_usd | money }}</td></tr>
+                  <tr><td>Taxable Ordinary Dividends</td><td class="num">{{ s.inflow_ordinary_dividends_usd | money }}</td></tr>
+                  {% if s.inflow_muni_interest_usd > 0 %}
+                  <tr><td>Tax-Exempt Muni Interest</td><td class="num">{{ s.inflow_muni_interest_usd | money }}</td></tr>
+                  {% endif %}
+                  {% if s.inflow_rental_positive_usd > 0 %}
+                  <tr><td>Positive Foreign Rental Cash Flow</td><td class="num">{{ s.inflow_rental_positive_usd | money }}</td></tr>
+                  {% endif %}
+                  {% if s.withdrawal_traditional_mandatory_usd > 0 %}
+                  <tr><td>Mandatory RMD / 72(t) SEPP</td><td class="num">{{ s.withdrawal_traditional_mandatory_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr class="recon-sub"><td>Subtotal: Fixed Inflows</td><td class="num">{{ s.fixed_cash_inflows_usd | money }}</td></tr>
+
+                  <tr><td>Cash / Treasury Buffer Draw</td><td class="num">{{ s.withdrawal_cash_treasury_usd | money }}</td></tr>
+                  <tr>
+                    <td>
+                      Taxable Brokerage Sold
+                      <span class="row-note">
+                        Basis {{ s.withdrawal_taxable_basis_usd | money }} ·
+                        ST {{ s.taxable_st_gain_loss_usd | money(signed=True) }} ·
+                        LT {{ s.taxable_lt_gain_loss_usd | money(signed=True) }} ·
+                        Net <strong class="{% if tax_gl > 0 %}gain{% elif tax_gl < 0 %}loss{% endif %}">{{ tax_gl | money(signed=True) }}</strong>
+                      </span>
+                    </td>
+                    <td class="num">{{ s.withdrawal_taxable_gross_usd | money }}</td>
+                  </tr>
+                  {% if s.withdrawal_traditional_penalty_free_usd > 0 or s.withdrawal_traditional_penalized_usd > 0 %}
+                  <tr>
+                    <td>
+                      Traditional IRA / 401(k) Discretionary
+                      {% if s.withdrawal_traditional_penalized_usd > 0 %}
+                      <span class="row-note loss">Includes {{ s.withdrawal_traditional_penalized_usd | money }} early-penalized</span>
+                      {% endif %}
+                    </td>
+                    <td class="num">{{ (s.withdrawal_traditional_penalty_free_usd + s.withdrawal_traditional_penalized_usd) | money }}</td>
+                  </tr>
+                  {% endif %}
+                  {% if s.withdrawal_roth_usd > 0 %}
+                  <tr>
+                    <td>
+                      Roth IRA / 401(k) Draw
+                      {% if s.withdrawal_roth_penalized_usd > 0 %}
+                      <span class="row-note loss">Penalized base: {{ s.withdrawal_roth_penalized_usd | money }}</span>
+                      {% endif %}
+                    </td>
+                    <td class="num">{{ s.withdrawal_roth_usd | money }}</td>
+                  </tr>
+                  {% endif %}
+                  {% if s.withdrawal_hsa_usd > 0 %}
+                  <tr><td>HSA Qualified Reimbursement</td><td class="num">{{ s.withdrawal_hsa_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr class="recon-tot"><td>Total Cash Sources</td><td class="num">{{ total_sources | money }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="recon-card">
+              <h3>2. Spending, Taxes &amp; Cash Uses</h3>
+              <table class="recon-table">
+                <tbody>
+                  <tr>
+                    <td>
+                      Living Expenses (Non-Housing)
+                      <span class="row-note">Essential {{ r.essential_non_housing_usd | money }} · Disc/Other {{ (living_non_housing - r.essential_non_housing_usd) | money }}</span>
+                    </td>
+                    <td class="num">{{ living_non_housing | money }}</td>
+                  </tr>
+                  <tr><td>Primary Housing Outflow</td><td class="num">{{ r.primary_housing_outflow_usd | money }}</td></tr>
+                  {% if s.rental_outflow_usd > 0 %}
+                  <tr><td>Negative Foreign Rental Cash Flow</td><td class="num">{{ s.rental_outflow_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr><td>Federal Tax (Ord + LTCG + NIIT − FTC)</td><td class="num">{{ s.tax_result.federal_total_tax | money }}</td></tr>
+                  <tr><td>{{ _st_code }} State Tax</td><td class="num">{{ s.tax_result.ca_total_tax | money }}</td></tr>
+                  {% if a.pre_65_covered_count > 0 or a.net_premium_annual_usd > 0 %}
+                  <tr>
+                    <td>
+                      ACA Marketplace Net Premium
+                      <span class="row-note">SLCSP {{ a.benchmark_slcsp_annual_usd | money }} − PTC {{ a.premium_tax_credit_annual_usd | money }}</span>
+                    </td>
+                    <td class="num">{{ a.net_premium_annual_usd | money }}</td>
+                  </tr>
+                  {% endif %}
+                  {% if s.tax_result.irmaa.total_medicare_part_b_and_irmaa_annual_usd > 0 %}
+                  <tr>
+                    <td>
+                      Medicare Part B + IRMAA
+                      <span class="row-note">Base {{ (s.tax_result.irmaa.total_medicare_part_b_and_irmaa_annual_usd - s.tax_result.irmaa.total_irmaa_surcharge_annual_usd) | money }} · IRMAA {{ s.tax_result.irmaa.total_irmaa_surcharge_annual_usd | money }}</span>
+                    </td>
+                    <td class="num">{{ s.tax_result.irmaa.total_medicare_part_b_and_irmaa_annual_usd | money }}</td>
+                  </tr>
+                  {% endif %}
+                  {% if s.cash_buffer_refill_usd > 0 %}
+                  <tr>
+                    <td>
+                      Cash Buffer Refill
+                      <span class="row-note">ACA-safe top-up toward {{ s.cash_buffer_floor_usd | money }} rolling floor</span>
+                    </td>
+                    <td class="num gain">{{ s.cash_buffer_refill_usd | money }}</td>
+                  </tr>
+                  {% endif %}
+                  {% set extra_surplus = s.reinvested_surplus_usd - s.cash_buffer_refill_usd %}
+                  {% if extra_surplus > 0 %}
+                  <tr><td>Surplus Reinvested into Cash</td><td class="num gain">{{ extra_surplus | money }}</td></tr>
+                  {% endif %}
+                  {% if s.shortfall_usd > 0 %}
+                  <tr><td class="loss">Unfunded Cash Shortfall</td><td class="num loss">-{{ s.shortfall_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr class="recon-tot"><td>Total Cash Uses (Net of Shortfall)</td><td class="num">{{ (total_uses - s.shortfall_usd) | money }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="recon-card">
+              <h3>3. ACA MAGI Breakdown &amp; Balances</h3>
+              <table class="recon-table">
+                <tbody>
+                  <tr>
+                    <td>ACA Mode ({{ a.pre_65_covered_count }} Pre-65)</td>
+                    <td class="num"><span class="badge badge-{{ s.aca_mode_tone }}">{{ s.aca_mode_label }}</span></td>
+                  </tr>
+                  {% for m_label, m_amt in s.aca_magi_breakdown %}
+                  <tr>
+                    <td>{{ m_label }}</td>
+                    <td class="num {% if m_amt < 0 %}loss{% endif %}">{{ m_amt | money(signed=(m_amt < 0)) }}</td>
+                  </tr>
+                  {% endfor %}
+                  <tr class="recon-sub">
+                    <td>
+                      Total ACA MAGI
+                      {% if s.aca_target_ceiling_usd is not none %}
+                      <span class="row-note">Target cap {{ s.aca_target_ceiling_usd | money }} · {{ a.fpl_ratio | pct }} FPL · {{ a.csr_tier | label }}</span>
+                      {% endif %}
+                      <span class="row-note">Cash draw, taxable basis &amp; Roth draws add $0 to MAGI</span>
+                    </td>
+                    <td class="num">{{ s.tax_result.aca_magi | money }}</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      Voluntary Roth Conversion
+                      <span class="row-note">{{ s.roth_conversion_limiter or '—' }}</span>
+                      <span class="row-note">
+                        Pre-conv headroom:
+                        {% if s.aca_magi_headroom_before_conv_usd is not none %}ACA {{ s.aca_magi_headroom_before_conv_usd | money }} · {% endif %}
+                        Fed bracket {{ s.fed_bracket_headroom_before_conv_usd | money }}
+                      </span>
+                    </td>
+                    <td class="num">{{ s.roth_conversion_usd | money }}</td>
+                  </tr>
+                  <tr class="recon-sub"><td>Cash / Treasury (Pre-Growth EOY)</td><td class="num">{{ s.ending_portfolio.cash_treasury_usd | money }}</td></tr>
+                  <tr><td>Taxable Brokerage (Pre-Growth EOY)</td><td class="num">{{ s.ending_portfolio.taxable_market_value_usd | money }}</td></tr>
+                  <tr><td>Traditional IRA / 401(k)</td><td class="num">{{ s.ending_portfolio.traditional_total_usd | money }}</td></tr>
+                  <tr>
+                    <td>
+                      Roth IRA / 401(k)
+                      <span class="row-note">Direct contrib basis: {{ rs.original_contributions | money }}</span>
+                    </td>
+                    <td class="num">{{ rs.total_balance | money }}</td>
+                  </tr>
+                  {% if s.ending_portfolio.hsa_balance_usd > 0 %}
+                  <tr><td>HSA Balance</td><td class="num">{{ s.ending_portfolio.hsa_balance_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr><td>Ending Portfolio (Post-Growth)</td><td class="num">{{ r.ending_portfolio_usd | money }}</td></tr>
+                  <tr><td>Primary Home Equity</td><td class="num">{{ r.ending_home_equity_usd | money }}</td></tr>
+                  {% if r.ending_foreign_rental_equity_usd > 0 %}
+                  <tr><td>Foreign Rental Equity (Est.)</td><td class="num">{{ r.ending_foreign_rental_equity_usd | money }}</td></tr>
+                  {% endif %}
+                  <tr class="recon-tot"><td>Ending Net Worth</td><td class="num">{{ r.ending_net_worth_usd | money }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{{ column_guide([
+  {'key': 'aca-mode', 'label': 'ACA Mode (formerly Regime)', 'desc': 'Explains how the solver managed ACA Marketplace MAGI for that year. "ACA Capped" stays strictly below your target FPL ceiling (e.g., 390% FPL) using $0-MAGI cash/Roth basis/high-basis lots; "Medicare (65+)" means all household members are 65+ so ACA no longer applies; "Uncapped" or "Over 400% Cliff" ran without a MAGI cap (either Enhanced 8.5% Cap is enabled or staying under 400% FPL could not cover spending).'},
+  {'key': 'lot-strategy', 'label': 'Lot Selection Strategies', 'desc': 'Synced across both Today\'s Trade Ticket and the Multi-Year Ledger. Tax & ACA Optimized sells loss lots first then LT high-basis. Gain-Neutral pairs loss lots with appreciated winners so net realized gain/loss stays near $0. Zero-Loss / High-Basis skips loss lots unless non-loss lots run out. Tax-Gain Harvest sells appreciated LT lots up to your 0% Federal LTCG & ACA MAGI headroom (state taxes may still apply).'},
+  {'key': 'cash-floor', 'label': 'Rolling Cash Buffer Floor (Mo)', 'desc': '0 months drains Cash/Treasury to $0 before selling Taxable Brokerage. Setting e.g. 18 months protects an 18-month cash reserve by funding annual spending from Taxable Brokerage first, auto-refilling Cash back to the floor within ACA MAGI headroom, and dipping below the floor only when needed to avoid crossing the 400% FPL ACA cliff.'},
+  {'key': 'gross-sale', 'label': 'Recommended Gross Sale', 'desc': 'Gross market value of taxable lots to sell today. With tax gross-up enabled, sells slightly more so Net Proceeds after estimated Federal + State tax hit your target cash buffer.'},
+  {'key': 'aca-headroom', 'label': 'ACA Target MAGI Headroom', 'desc': 'Target FPL ceiling minus projected MAGI (YTD Ordinary + net capital gain/loss, with net capital losses capped at -$3,000/yr per IRS §1211(b)).'},
+  {'key': 'total-spend', 'label': 'Total Spend', 'desc': 'Annual living expenses (non-housing inflated by CPI) plus primary residence housing outflows. Excludes taxes, ACA premiums, and Medicare/IRMAA (shown separately).', 'href': '/setup/spending', 'link_text': 'Edit Spending →'},
+  {'key': 'fixed-inflows', 'label': 'Fixed Inflows', 'desc': 'Cash arriving before discretionary sales: earned income, Social Security, US Treasury interest, qualified & ordinary dividends, muni interest, positive rental CF, and mandatory RMDs/SEPP. Expand any year row to see every line item.'},
+  {'key': 'withdrawals', 'label': 'Withdrawals', 'desc': 'Total portfolio cash drawn to balance the year across Cash/Treasury, Taxable Brokerage, Traditional, Roth, and HSA.', 'formula': 'Fixed Inflows + Discretionary Withdrawals = Total Spend + Neg Rental + Fed Tax + State Tax + ACA Net + Medicare/IRMAA + Surplus − Shortfall'},
+  {'key': 'taxable-gl', 'label': 'Taxable G/L', 'desc': 'Expected net realized Short-Term + Long-Term capital gain or loss from Taxable Brokerage sales in that year under the active Lot Strategy. Expand the year row for Cost Basis and ST vs. LT split.'},
+  {'key': 'fed-tax', 'label': 'Fed Tax', 'desc': 'Federal ordinary income tax + preferential LTCG/qualified dividend tax + 3.8% NIIT + early penalties, net of Form 1116 Foreign Tax Credit.'},
+  {'key': 'ca-tax', 'label': 'State Tax', 'desc': 'State (+ optional local) income tax computed using your selected US state tax profile (brackets, standard deduction, LTCG treatment, Social Security & US Treasury exemptions).'},
+  {'key': 'aca-irmaa', 'label': 'ACA / Medicare', 'desc': 'Combined ACA Marketplace net Silver premium (pre-65) plus Medicare Part B base premiums and IRMAA surcharges (65+). Expand any year row for the exact split.'},
+  {'key': 'aca-magi', 'label': 'ACA MAGI Breakdown (in Expanded Row)', 'desc': 'Line-by-line countable income for ACA subsidies shown in Panel 3 of each expanded year row: earned income, interest, dividends, net Schedule D gains (or -$3,000 loss cap), Schedule E, §988 FX, Traditional draws, Roth conversions, muni interest, and 100% of gross Social Security.', 'href': '/setup/profile#aca', 'link_text': 'ACA Settings →'},
+  {'key': 'roth-conv', 'label': 'Roth Conv & Roth Limiter (in Expanded Row)', 'desc': 'Voluntary Traditional-to-Roth conversion executed inside remaining ACA MAGI, Federal bracket, NIIT, and IRMAA headroom, shown with its binding Roth Limiter and pre-conversion headroom in Panel 3.'},
+  {'key': 'net-worth', 'label': 'Ending Net Worth', 'desc': 'Ending investable portfolio (post-growth) plus primary residence home equity and estimated rental equity.', 'formula': 'Ending Net Worth = Ending Portfolio + Home Equity + Rental Equity'}
+]) }}
+
+<p class="muted mt-1">
+  <strong>Tax Engine Baseline:</strong> 2026 Federal + 51 US State Profiles (50 states + DC) · Exact <code>Decimal</code> arithmetic · <a href="/methodology">Inspect Tax &amp; ACA Methodology →</a>
+</p>
+{% endblock %}

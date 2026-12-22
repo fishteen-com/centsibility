@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% block title %}Setup: Profile, State &amp; Income — Centsibility{% endblock %}
+{% block content %}
+<h1>Set Up — Profile, State &amp; Income</h1>
+
+{% set hh = profile.household if profile else None %}
+{% set m1 = hh.members[0] if hh and hh.members|length >= 1 else None %}
+{% set m2 = hh.members[1] if hh and hh.members|length >= 2 else None %}
+{% set cur_state = hh.state.upper() if hh else '' %}
+
+<details id="household" class="section-card" open>
+  <summary>
+    <span>Household, State &amp; Social Security</span>
+    <span class="badge {% if hh %}badge-ok{% endif %}">{% if hh %}{{ hh.state }} · {{ hh.filing_status | label }} · {{ plural(hh.members|length, 'member') }}{% else %}Required{% endif %}</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/setup/profile/household">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <div class="form-grid">
+        <label>
+          Filing Status
+          <select name="filing_status">
+            {% for st in filing_statuses %}
+            <option value="{{ st.value }}" {% if hh and hh.filing_status == st %}selected{% elif not hh and st.value == 'mfj' %}selected{% endif %}>{{ st | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          State of Residence (All 50 States + DC)
+          <select name="state" data-state-select="1" data-state-meta="{{ state_meta | tojson }}" required>
+            <option value="" {% if not cur_state %}selected{% endif %}>— Select State —</option>
+            {% for code, sname in supported_states %}
+            <option value="{{ code }}" {% if cur_state == code %}selected{% endif %}>{{ code }} — {{ sname }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Household Size
+          <input type="number" name="household_size" min="1" max="12" value="{{ hh.household_size if hh else 2 }}" required>
+        </label>
+        <label data-ca-only="1" {% if cur_state and cur_state != 'CA' %}hidden{% endif %}>
+          Covered CA Rating Area (1–19)
+          <input type="number" name="ca_rating_area" min="1" max="19" value="{{ hh.ca_rating_area if hh else 7 }}">
+        </label>
+        <label>
+          Local / City Tax Rate (%, optional — e.g. NYC)
+          <input type="text" name="local_tax_rate_pct" placeholder="0" value="{{ hh.local_tax_rate | pct_input if hh and hh.local_tax_rate > 0 else '' }}">
+        </label>
+        <label>
+          Custom Effective State Tax Rate (%, optional override)
+          <input type="text" name="custom_state_effective_rate_pct" placeholder="auto from state table" value="{{ hh.custom_state_effective_rate | pct_input if hh and hh.custom_state_effective_rate is not none else '' }}">
+        </label>
+        <label>
+          Prior-Year MAGI (optional, IRMAA lookback)
+          <input type="text" name="prior_year_magi_usd" placeholder="e.g. 220000" value="{{ hh.prior_year_magi_usd if hh and hh.prior_year_magi_usd > 0 else '' }}">
+        </label>
+        <label>
+          2-Years-Ago MAGI (optional, IRMAA lookback)
+          <input type="text" name="two_years_ago_magi_usd" placeholder="e.g. 240000" value="{{ hh.two_years_ago_magi_usd if hh and hh.two_years_ago_magi_usd > 0 else '' }}">
+        </label>
+      </div>
+
+      <div id="state-tax-pill" class="state-tax-pill" {% if not state_profile %}hidden{% endif %}>
+        {% if state_profile %}
+        <strong>{{ state_profile.name }} ({{ state_profile.code }}):</strong>
+        {% if state_profile.mode.value == 'none' %}No state income tax{% elif state_profile.mode.value == 'flat' %}Flat {{ state_profile.flat_rate | pct }} income tax{% else %}Progressive income tax brackets{% endif %}
+        · {% if state_profile.medicaid_expansion %}Medicaid expansion state{% else %}Non-expansion state (100%–400% FPL ACA){% endif %}
+        {% if not state_profile.hsa_conforming %}· HSA non-conforming{% endif %}
+        {% if state_profile.exempts_retirement_distributions %}· Exempts retirement distributions{% endif %}
+        {% endif %}
+      </div>
+
+      <div class="split">
+        <div class="card">
+          <strong>Primary Member</strong>
+          <div class="form-grid mt-06">
+            <label>Member ID <span class="muted">(links accounts)</span> <input type="text" name="m1_id" value="{{ m1.id if m1 else 'primary' }}" required></label>
+            <label>Birth Date <input type="date" name="m1_birth_date" value="{{ m1.birth_date.isoformat() if m1 else '' }}" required></label>
+            <label>Target Retirement Date <input type="date" name="m1_retirement_date" value="{{ m1.retirement_date.isoformat() if m1 else '' }}" required></label>
+            <label>Life Expectancy Age <input type="number" name="m1_life_expectancy" min="60" max="115" value="{{ m1.life_expectancy_age if m1 else 95 }}" required></label>
+            <label>SS Claiming Age (62–70) <input type="number" name="m1_ss_claiming_age" min="62" max="70" value="{{ m1.social_security.claiming_age if m1 else 70 }}" required></label>
+            <label>SS Monthly PIA (USD) <input type="text" name="m1_ss_pia" placeholder="e.g. 3200" value="{{ m1.social_security.pia_monthly_usd if m1 else '' }}"></label>
+            <label>Form 8606 Trad IRA Basis (USD) <input type="text" name="m1_form_8606_basis" value="{{ m1.form_8606_nondeductible_basis_usd if m1 else '0' }}"></label>
+            <label class="check-row"><input type="checkbox" name="m1_ss_eligible" value="true" {% if (not m1) or m1.social_security.eligible %}checked{% endif %}> Social Security Eligible</label>
+          </div>
+        </div>
+
+        <div class="card">
+          <strong>Spouse / Member 2 <span class="muted">(required for MFJ; leave dates blank for Single)</span></strong>
+          <div class="form-grid mt-06">
+            <label>Member ID <span class="muted">(links accounts)</span> <input type="text" name="m2_id" value="{{ m2.id if m2 else 'spouse' }}"></label>
+            <label>Birth Date <input type="date" name="m2_birth_date" value="{{ m2.birth_date.isoformat() if m2 else '' }}"></label>
+            <label>Target Retirement Date <input type="date" name="m2_retirement_date" value="{{ m2.retirement_date.isoformat() if m2 else '' }}"></label>
+            <label>Life Expectancy Age <input type="number" name="m2_life_expectancy" min="60" max="115" value="{{ m2.life_expectancy_age if m2 else 95 }}"></label>
+            <label>SS Claiming Age (62–70) <input type="number" name="m2_ss_claiming_age" min="62" max="70" value="{{ m2.social_security.claiming_age if m2 else 67 }}"></label>
+            <label>SS Monthly PIA (USD) <input type="text" name="m2_ss_pia" placeholder="e.g. 2400" value="{{ m2.social_security.pia_monthly_usd if m2 else '' }}"></label>
+            <label>Form 8606 Trad IRA Basis (USD) <input type="text" name="m2_form_8606_basis" value="{{ m2.form_8606_nondeductible_basis_usd if m2 else '0' }}"></label>
+            <label class="check-row"><input type="checkbox" name="m2_ss_eligible" value="true" {% if (not m2) or m2.social_security.eligible %}checked{% endif %}> Social Security Eligible</label>
+          </div>
+        </div>
+      </div>
+
+      <button type="submit">Save Household &amp; Social Security</button>
+    </form>
+  </div>
+</details>
+
+<details id="income" class="section-card" {% if income_streams or editing_income %}open{% endif %}>
+  <summary>
+    <span>Income Streams (W-2 Salary, 1099, Pensions, Annuities &amp; Windfalls)</span>
+    <span class="badge {% if income_streams %}badge-ok{% endif %}">{{ plural(income_streams|length, 'stream') }}</span>
+  </summary>
+  <div class="section-body">
+    {% if not profile %}
+    <div class="banner banner-warn">Save Household &amp; Social Security above first before adding Income Streams.</div>
+    {% else %}
+    <p class="muted intro-lead">
+      Model pre-retirement W-2 salary, 1099 self-employment (with automatic FICA / SE tax and 401(k)/Roth/HSA contributions),
+      pensions, annuities, or one-time windfalls/RSU vests.
+    </p>
+    {% if income_streams %}
+    <div class="table-wrap mb-1">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Owner</th>
+            <th class="num">Annual USD</th>
+            <th>Active Window</th>
+            <th class="num">401(k) / Roth / HSA / Match</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in income_streams %}
+          <tr>
+            <td><strong>{{ s.name }}</strong></td>
+            <td><span class="badge badge-muted">{{ s.stream_type | label }}</span></td>
+            <td>{{ s.owner_id or 'Household' }}</td>
+            <td class="num"><strong>{{ s.annual_amount_usd | money }}</strong></td>
+            <td class="muted">
+              {% if s.stream_type.value == 'one_time' %}
+                Year {{ s.start_year or 'Start' }}
+              {% else %}
+                {{ s.start_year or 'Start' }} → {% if s.end_year %}{{ s.end_year }}{% elif s.end_at_retirement %}Retirement{% else %}Horizon{% endif %}
+              {% endif %}
+            </td>
+            <td class="num muted">
+              {{ s.pretax_401k_contribution_usd | money }} / {{ s.roth_contribution_usd | money }} / {{ s.hsa_contribution_usd | money }} / +{{ s.employer_match_usd | money }}
+            </td>
+            <td>
+              <a class="btn btn-secondary btn-small" href="/setup/profile?edit_income={{ s.id }}#income">Edit</a>
+              <form method="post" action="/setup/profile/income/{{ s.id }}/delete" class="inline" data-confirm="Delete income stream '{{ s.name }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% set ei = editing_income %}
+    <form method="post" action="/setup/profile/income/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="stream_id" value="{{ ei.id if ei else '' }}">
+      <p><strong>{% if ei %}Edit Income Stream: {{ ei.name }}{% else %}Add Income Stream{% endif %}</strong></p>
+      <div class="form-grid">
+        <label>Stream Name <input type="text" name="income_name" placeholder="e.g. Primary W-2 Salary, State Pension" value="{{ ei.name if ei else '' }}" required></label>
+        <label>Stream Type
+          <select name="stream_type">
+            {% for st in income_stream_types %}
+            <option value="{{ st.value }}" {% if ei and ei.stream_type == st %}selected{% endif %}>{{ st | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Owner
+          <select name="owner_id">
+            <option value="">Household</option>
+            {% for mid in member_ids %}
+            <option value="{{ mid }}" {% if ei and ei.owner_id == mid %}selected{% endif %}>{{ mid }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Annual Gross Amount (USD) <input type="text" name="annual_amount_usd" placeholder="e.g. 150000" value="{{ ei.annual_amount_usd if ei else '' }}" required></label>
+        <label>Tax Treatment (for pensions / windfalls)
+          <select name="tax_treatment">
+            {% for tt in income_tax_treatments %}
+            <option value="{{ tt.value }}" {% if ei and ei.tax_treatment == tt %}selected{% endif %}>{{ tt | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Annual Growth Rate (%) <input type="text" name="annual_growth_pct" value="{{ ei.annual_growth_rate | pct_input if ei else '2.5' }}"></label>
+        <label>Start Year (optional) <input type="number" name="start_year" min="2020" max="2100" placeholder="default: plan start" value="{{ ei.start_year if ei and ei.start_year else '' }}"></label>
+        <label>End Year (optional) <input type="number" name="end_year" min="2020" max="2100" placeholder="blank = retirement/horizon" value="{{ ei.end_year if ei and ei.end_year else '' }}"></label>
+        <label>Pre-Tax 401(k) Contrib (USD/yr) <input type="text" name="pretax_401k_usd" value="{{ ei.pretax_401k_contribution_usd if ei else '0' }}"></label>
+        <label>Roth Contrib (USD/yr) <input type="text" name="roth_contrib_usd" value="{{ ei.roth_contribution_usd if ei else '0' }}"></label>
+        <label>HSA Contrib (USD/yr) <input type="text" name="hsa_contrib_usd" value="{{ ei.hsa_contribution_usd if ei else '0' }}"></label>
+        <label>Employer Match (USD/yr) <input type="text" name="employer_match_usd" value="{{ ei.employer_match_usd if ei else '0' }}"></label>
+      </div>
+      <div class="actions">
+        <label class="check-row"><input type="checkbox" name="end_at_retirement" value="true" {% if (not ei) or ei.end_at_retirement %}checked{% endif %}> Stop automatically at owner's retirement date</label>
+        <label class="check-row"><input type="checkbox" name="inflate_with_cpi" value="true" {% if ei and ei.inflate_with_cpi %}checked{% endif %}> Scale with CPI instead of fixed growth</label>
+      </div>
+      <button type="submit">{% if ei %}Update Income Stream{% else %}Add Income Stream{% endif %}</button>
+      {% if ei %}<a class="btn btn-secondary" href="/setup/profile#income">Cancel Edit</a>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</details>
+
+<details id="aca" class="section-card">
+  <summary>
+    <span>ACA Marketplace {% if cur_state == 'CA' %}(Covered California) {% endif %}— Pre-65 Healthcare</span>
+    <span class="badge badge-ok">{% if aca.enabled %}Enabled · Age-40 ${{ aca.benchmark_silver_monthly_age40_usd }}/mo{% else %}Disabled{% endif %}</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/setup/profile/aca">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <p class="muted">
+        Models pre-65 ACA Marketplace Silver benchmark premiums, Premium Tax Credits, 400% FPL cliff, and
+        {% if state_profile and not state_profile.medicaid_expansion %}
+        non-expansion state coverage gap rules (&lt;100% FPL) for {{ state_profile.name }}.
+        {% else %}
+        Medicaid expansion (&le;138% FPL) and Silver CSR tiers.
+        {% endif %}
+      </p>
+      <div class="form-grid">
+        <label class="check-row"><input type="checkbox" name="aca_enabled" value="true" {% if aca.enabled %}checked{% endif %}> Enable Pre-65 ACA Marketplace Modeling</label>
+        <label class="check-row"><input type="checkbox" name="enhanced_8_5_cap_enabled" value="true" {% if aca.enhanced_8_5_cap_enabled %}checked{% endif %}> Enhanced 8.5% Cap (No 400% FPL Cliff)</label>
+        <label class="check-row"><input type="checkbox" name="csr_enabled" value="true" {% if aca.csr_enabled %}checked{% endif %}> Enable Silver CSR Tiers (94/87/73%)</label>
+        <label>Employer Coverage Through Year (optional, skips ACA) <input type="number" name="employer_coverage_until_year" min="2020" max="2100" placeholder="e.g. 2028" value="{{ aca.employer_coverage_until_year if aca.employer_coverage_until_year else '' }}"></label>
+        <label>Age-40 Silver Benchmark (USD/mo) <input type="text" name="benchmark_silver_age40" value="{{ aca.benchmark_silver_monthly_age40_usd }}"></label>
+        <label>Medical Inflation Spread Over CPI (%) <input type="text" name="medical_spread_pct" value="{{ aca.medical_inflation_spread_over_cpi | pct_input }}"></label>
+        <label>Target FPL Ceiling (%) <input type="text" name="target_fpl_ceiling_pct" value="{{ aca.target_fpl_ceiling_pct | pct_input }}"></label>
+        <label>Est. Annual OOP — CSR 94% (USD) <input type="text" name="oop_csr_94" value="{{ aca.estimated_oop_by_csr_tier_usd.csr_94 }}"></label>
+        <label>Est. Annual OOP — CSR 87% (USD) <input type="text" name="oop_csr_87" value="{{ aca.estimated_oop_by_csr_tier_usd.csr_87 }}"></label>
+        <label>Est. Annual OOP — CSR 73% (USD) <input type="text" name="oop_csr_73" value="{{ aca.estimated_oop_by_csr_tier_usd.csr_73 }}"></label>
+        <label>Est. Annual OOP — Standard Silver (USD) <input type="text" name="oop_silver_standard" value="{{ aca.estimated_oop_by_csr_tier_usd.silver_standard }}"></label>
+      </div>
+      <button type="submit">Save ACA Settings</button>
+    </form>
+  </div>
+</details>
+
+<details id="assumptions" class="section-card">
+  <summary>
+    <span>Retirement Strategy &amp; Market Assumptions</span>
+    <span class="badge badge-ok">Start {{ sim.start_year }} · CPI {{ sim.cpi_annual | pct_input }}% · {{ sim.monte_carlo.paths }} MC paths</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/setup/profile/assumptions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <p class="muted">Enter all rates as human percentages (e.g. <code>2.5</code> for 2.5%, <code>7.5</code> for 7.5%).</p>
+
+      <div class="form-subhead">Horizon &amp; Expected Nominal Returns</div>
+      <div class="form-grid">
+        <label>Simulation Start Year <input type="number" name="start_year" min="2024" max="2100" value="{{ sim.start_year }}"></label>
+        <label>Annual CPI Inflation (%) <input type="text" name="cpi_annual_pct" value="{{ sim.cpi_annual | pct_input }}"></label>
+        <label>US Equity Nominal Return (%) <input type="text" name="ret_us_equity_pct" value="{{ sim.expected_returns_nominal.get('us_equity') | pct_input }}"></label>
+        <label>Intl Equity Nominal Return (%) <input type="text" name="ret_intl_equity_pct" value="{{ sim.expected_returns_nominal.get('intl_equity') | pct_input }}"></label>
+        <label>Bonds Nominal Return (%) <input type="text" name="ret_bonds_pct" value="{{ sim.expected_returns_nominal.get('bonds') | pct_input }}"></label>
+        <label>Cash / Treasury Return (%) <input type="text" name="ret_cash_pct" value="{{ sim.expected_returns_nominal.get('cash_treasury') | pct_input }}"></label>
+      </div>
+
+      <div class="form-subhead">Monte Carlo Simulation &amp; Volatilities</div>
+      <div class="form-grid">
+        <label>Monte Carlo Paths <input type="number" name="mc_paths" min="100" max="100000" value="{{ sim.monte_carlo.paths }}"></label>
+        <label>Monte Carlo Seed <input type="number" name="mc_seed" value="{{ sim.monte_carlo.seed }}"></label>
+        <label>US Equity Volatility (%) <input type="text" name="vol_us_equity_pct" value="{{ sim.monte_carlo.volatilities.get('us_equity') | pct_input }}"></label>
+        <label>Intl Equity Volatility (%) <input type="text" name="vol_intl_equity_pct" value="{{ sim.monte_carlo.volatilities.get('intl_equity') | pct_input }}"></label>
+        <label>Bonds Volatility (%) <input type="text" name="vol_bonds_pct" value="{{ sim.monte_carlo.volatilities.get('bonds') | pct_input }}"></label>
+        <label>CPI Volatility (%) <input type="text" name="vol_cpi_pct" value="{{ sim.monte_carlo.volatilities.get('cpi') | pct_input }}"></label>
+        <label class="check-row"><input type="checkbox" name="mc_enable_fx_volatility" value="true" {% if sim.monte_carlo.enable_fx_volatility %}checked{% endif %}> Enable MC FX Volatility</label>
+      </div>
+
+      <div class="form-subhead">Guyton-Klinger Guardrails</div>
+      <div class="form-grid">
+        <label>Initial Withdrawal Rate (%) <input type="text" name="initial_wr_pct" value="{{ strategy.guardrails.initial_withdrawal_rate | pct_input }}"></label>
+        <label>Upper Guardrail Factor (%) <input type="text" name="upper_guardrail_pct" value="{{ strategy.guardrails.upper_guardrail_factor | pct_input }}"></label>
+        <label>Lower Guardrail Factor (%) <input type="text" name="lower_guardrail_pct" value="{{ strategy.guardrails.lower_guardrail_factor | pct_input }}"></label>
+        <label>Guardrail Adjustment (%) <input type="text" name="guardrail_adj_pct" value="{{ strategy.guardrails.adjustment_pct | pct_input }}"></label>
+        <label class="check-row"><input type="checkbox" name="respect_essential_floor" value="true" {% if strategy.guardrails.respect_essential_floor %}checked{% endif %}> Respect Essential Floor</label>
+      </div>
+
+      <div class="form-subhead">Early-Access &amp; Roth Conversion Strategy</div>
+      <div class="form-grid">
+        <label>Roth Ladder Max Fed Bracket (%) <input type="text" name="roth_ladder_max_fed_pct" value="{{ strategy.roth_ladder_max_marginal_fed_rate | pct_input }}"></label>
+        <label>72(t) SEPP Method
+          <select name="sepp_method">
+            {% for m in sepp_methods %}
+            <option value="{{ m.value }}" {% if strategy.sepp_method == m %}selected{% endif %}>{{ m | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="check-row"><input type="checkbox" name="enable_roth_conversion_ladder" value="true" {% if strategy.enable_roth_conversion_ladder %}checked{% endif %}> Enable Roth Conversion Ladder</label>
+        <label class="check-row"><input type="checkbox" name="enable_rule_of_55" value="true" {% if strategy.enable_rule_of_55 %}checked{% endif %}> Enable Rule of 55</label>
+        <label class="check-row"><input type="checkbox" name="enable_72t_sepp" value="true" {% if strategy.enable_72t_sepp %}checked{% endif %}> Enable 72(t) SEPP</label>
+      </div>
+
+      <button type="submit">Save Strategy &amp; Assumptions</button>
+    </form>
+  </div>
+</details>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% macro col_tip(key, label, tip, href=None) -%}
+<span class="tip-wrap">{% if href %}<a class="th-link" href="{{ href }}">{{ label }}</a>{% else %}<span>{{ label }}</span>{% endif %}<a class="col-help" href="#glossary-{{ key }}" aria-label="Explain {{ label }}">?</a><span class="tip-popover" role="tooltip">{{ tip }}</span></span>
+{%- endmacro %}
+
+{% macro column_guide(entries) %}
+<details id="column-guide" class="section-card glossary-card">
+  <summary>
+    <span>Column Guide &amp; Formulas (Click any <code>?</code> above to jump here)</span>
+    <span class="badge">{{ entries | length }} terms</span>
+  </summary>
+  <div class="section-body">
+    <dl class="glossary-list">
+      {% for item in entries %}
+      <div class="glossary-item" id="glossary-{{ item.key }}">
+        <dt>
+          <span>{{ item.label }}</span>
+          {% if item.href %}
+          <a href="{{ item.href }}" class="glossary-link">{{ item.link_text or 'Open →' }}</a>
+          {% endif %}
+        </dt>
+        <dd>
+          {{ item.desc }}
+          {% if item.formula %}<div class="glossary-formula"><code>{{ item.formula }}</code></div>{% endif %}
+        </dd>
+      </div>
+      {% endfor %}
+    </dl>
+  </div>
+</details>
+{% endmacro %}

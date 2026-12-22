@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_tree_row, elig_badge %}
+{% block title %}Cash Flow: Trends (YoY) — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Trends (Year-over-Year)</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/expenses/summary?scope={{ nested_scope }}">Annual Report</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions">Transactions</a>
+    {% if report.years %}
+    <a class="btn btn-small" href="/expenses/export/yoy.csv?{{ export_qs }}">Export YoY CSV</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if not all_years %}
+<div class="card">
+  <p class="muted m-0">
+    No transactions imported yet. <a href="/expenses/import">Import bank or credit-card CSVs</a> to
+    compare spending across years.
+  </p>
+</div>
+{% else %}
+
+<form method="get" action="/expenses/yoy" class="row" data-auto-submit="immediate">
+  <input type="hidden" name="yoy_submitted" value="1">
+  <div class="actions m-0">
+    {% for yr in all_years %}
+    <label class="check-row">
+      <input type="checkbox" name="years" value="{{ yr }}" {% if yr in selected_years_set %}checked{% endif %}>
+      {{ yr }}
+      {% if report.months_by_year.get(yr, 12) < 12 and yr in selected_years_set %}
+      <span class="badge badge-info">{{ report.months_by_year[yr] }}/12 mo</span>
+      {% endif %}
+    </label>
+    {% endfor %}
+  </div>
+  <label>Nested Report Scope
+    <select name="scope">
+      {% for slug, label in nested_scope_choices %}
+      <option value="{{ slug }}" {% if slug == nested_scope %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Sort Categories By
+    <select name="sort_by">
+      {% for slug, label in yoy_sort_choices %}
+      <option value="{{ slug }}" {% if slug == sort_by %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="check-row">
+    <input type="checkbox" name="annualize_partial" value="1" {% if annualize_partial %}checked{% endif %}>
+    Annualize partial YTD years (×12 ÷ months)
+  </label>
+  <button type="submit" class="small js-auto-hide">Update Comparison</button>
+</form>
+
+{% if yoy_chart %}
+<div id="yoy-chart" class="dash-two-col">
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Total Spend by Year (Fixed + Flexible)</h2>
+      <span class="muted">{% if annualize_partial %}YTD Annualized{% else %}Actual Totals{% endif %}</span>
+    </div>
+    <svg class="spend-chart-svg" viewBox="0 0 600 185" role="img" aria-label="Year-over-Year spending stacked bar chart">
+      {% for tk in yoy_chart.y_ticks %}
+      <line x1="56" y1="{{ tk.y }}" x2="588" y2="{{ tk.y }}" class="mc-grid" />
+      <text x="50" y="{{ tk.y + 3 }}" text-anchor="end" class="mc-axis-label">{{ tk.label }}</text>
+      {% endfor %}
+      {% for b in yoy_chart.bars %}
+      {% if b.f_h > 0 %}
+      <rect x="{{ b.x }}" y="{{ b.f_y }}" width="{{ b.bar_w }}" height="{{ b.f_h }}" class="seg-roth">
+        <title>{{ b.year }} Fixed: {{ b.fixed_usd | money }}</title>
+      </rect>
+      {% endif %}
+      {% if b.d_h > 0 %}
+      <rect x="{{ b.x }}" y="{{ b.d_y }}" width="{{ b.bar_w }}" height="{{ b.d_h }}" class="seg-taxable">
+        <title>{{ b.year }} Flexible: {{ b.disc_usd | money }}</title>
+      </rect>
+      {% endif %}
+      <text x="{{ b.label_x }}" y="172" text-anchor="middle" class="mc-axis-label">{{ b.year }}</text>
+      {% endfor %}
+      <line x1="56" y1="155" x2="588" y2="155" class="mc-axis" />
+    </svg>
+    <div class="mc-legend">
+      <span><span class="swatch seg-roth"></span>Fixed</span>
+      <span><span class="swatch seg-taxable"></span>Flexible</span>
+    </div>
+  </div>
+
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Biggest Category Movers ({% if report.years | length >= 2 %}{{ report.years[-2] }} → {{ report.years[-1] }}{% else %}Select 2+ Years{% endif %})</h2>
+    </div>
+    {% if biggest_increases or biggest_decreases %}
+    <table class="compact-table">
+      <tbody>
+        {% for inc in biggest_increases %}
+        <tr>
+          <td><strong>{{ inc.category }}</strong> <span class="muted">({{ inc.prev_usd | money }} → {{ inc.curr_usd | money }})</span></td>
+          <td class="num loss"><strong>{{ inc.delta_usd | money(signed=True) }}</strong></td>
+        </tr>
+        {% endfor %}
+        {% for dec in biggest_decreases %}
+        <tr>
+          <td><strong>{{ dec.category }}</strong> <span class="muted">({{ dec.prev_usd | money }} → {{ dec.curr_usd | money }})</span></td>
+          <td class="num gain"><strong>{{ dec.delta_usd | money(signed=True) }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted m-0">Select at least two years to highlight the biggest category increases and decreases.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<details id="yoy-totals" class="section-card" open>
+  <summary>
+    <span>Spend Bucket Totals — Year-over-Year</span>
+    <span class="badge badge-muted">{{ plural(report.years | length, 'year') }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Spend Bucket</th>
+            {% for yr in report.years %}
+            <th class="num">
+              <a href="/expenses/summary?year={{ yr }}">{{ yr }}</a>
+              {% if report.months_by_year[yr] < 12 %}
+              <span class="muted">({{ 'Ann' if annualize_partial else 'YTD' }})</span>
+              {% else %}
+              Annual
+              {% endif %}
+            </th>
+            <th class="num">{{ yr }} /mo</th>
+            {% endfor %}
+            <th class="num">Multi-Yr Avg</th>
+            <th class="num">Avg /mo</th>
+            <th class="num">YoY %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for srow in report.summary_rows %}
+          <tr class="{% if srow.key in ['Confirmed', 'UpperBound'] %}row-muted-bg{% endif %}">
+            <td><strong>{{ srow.label }}</strong></td>
+            {% for yr in report.years %}
+            {% set c = srow.cells[yr] %}
+            <td class="num"><strong>{{ c.annual_usd | money }}</strong></td>
+            <td class="num muted">{{ c.monthly_usd | money }}</td>
+            {% endfor %}
+            <td class="num"><strong>{{ srow.avg_annual_usd | money }}</strong></td>
+            <td class="num muted">{{ srow.avg_monthly_usd | money }}</td>
+            <td class="num {% if srow.yoy_delta_pct is not none and srow.yoy_delta_pct > 0 %}loss{% elif srow.yoy_delta_pct is not none and srow.yoy_delta_pct < 0 %}gain{% endif %}">
+              {% if srow.yoy_delta_pct is not none %}{{ srow.yoy_delta_pct | pct(signed=True) }}{% else %}—{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+
+<details id="nested-categories" class="section-card" open>
+  <summary>
+    <span>Nested Category Comparison — Spend Type → Category Group</span>
+    <span class="badge badge-info">{{ nested.scope_label }} · {{ plural(nested.group_count, 'group') }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="nested-toolbar">
+      <div class="actions m-0">
+        <button type="button" class="secondary small" data-cat-expand-all="nested-yoy-table">Expand All</button>
+        <button type="button" class="secondary small" data-cat-collapse-all="nested-yoy-table">Collapse All</button>
+      </div>
+      <a class="btn btn-secondary btn-small" href="/expenses/categories">Manage Categories</a>
+    </div>
+
+    {% if not nested.sections %}
+    <p class="muted m-0">No transactions match the selected scope ({{ nested.scope_label }}).</p>
+    {% else %}
+    <div class="table-wrap">
+      <table id="nested-yoy-table" class="nested-cat-table">
+        <thead>
+          <tr>
+            <th>Spend Type / Category</th>
+            {% for yr in nested.years %}
+            <th class="num">
+              <a href="/expenses/summary?year={{ yr }}&amp;scope={{ nested_scope }}">{{ yr }}</a>
+              {% if nested.months_by_year[yr] < 12 %}
+              <span class="muted">({{ 'Ann' if annualize_partial else 'YTD' }})</span>
+              {% else %}
+              Annual
+              {% endif %}
+            </th>
+            <th class="num">{{ yr }} /mo</th>
+            {% endfor %}
+            <th class="num">Avg Annual</th>
+            <th class="num">Avg /mo</th>
+            <th class="num">YoY %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sec in nested.sections %}
+          <tr class="cat-type-row">
+            <td>
+              {{ elig_badge(sec.eligible_expense) }}
+              <strong>{{ sec.label }}</strong>
+            </td>
+            {% for yr in nested.years %}
+            {% set c = sec.cells[yr] %}
+            <td class="num"><strong>{{ c.annual_usd | money }}</strong></td>
+            <td class="num muted"><strong>{{ c.monthly_usd | money }}</strong></td>
+            {% endfor %}
+            <td class="num"><strong>{{ sec.avg_annual_usd | money }}</strong></td>
+            <td class="num muted"><strong>{{ sec.avg_monthly_usd | money }}</strong></td>
+            <td class="num {% if sec.yoy_delta_pct is not none and sec.yoy_delta_pct > 0 %}loss{% elif sec.yoy_delta_pct is not none and sec.yoy_delta_pct < 0 %}gain{% endif %}">
+              <strong>{% if sec.yoy_delta_pct is not none %}{{ sec.yoy_delta_pct | pct(signed=True) }}{% else %}—{% endif %}</strong>
+            </td>
+          </tr>
+          {% for node in sec.flattened_nodes %}
+            {% set cat_param = node.raw_expense_type if node.raw_expense_type else '__uncategorized__' %}
+            {% set drill_cat = node.parent_group if node.has_nested_children else cat_param %}
+            {% set is_bold = node.has_nested_children or node.depth == 0 %}
+            {% call cat_tree_row(node) %}
+              {% for yr in nested.years %}
+              {% set c = node.cells[yr] %}
+              <td class="num">
+                {% if c.annual_usd != 0 %}
+                <a href="/expenses/transactions?year={{ yr }}&amp;eligible={{ node.eligible_expense.value }}&amp;expense_type={{ drill_cat | urlencode }}{% if not node.has_nested_children and node.is_direct_self %}&amp;exact_cat=1{% endif %}">{% if is_bold %}<strong>{{ c.annual_usd | money }}</strong>{% else %}{{ c.annual_usd | money }}{% endif %}</a>
+                {% else %}
+                <span class="muted">—</span>
+                {% endif %}
+              </td>
+              <td class="num muted">{% if c.monthly_usd != 0 %}{{ c.monthly_usd | money }}{% else %}—{% endif %}</td>
+              {% endfor %}
+              <td class="num">{% if is_bold %}<strong>{{ node.avg_annual_usd | money }}</strong>{% else %}{{ node.avg_annual_usd | money }}{% endif %}</td>
+              <td class="num muted">{{ node.avg_monthly_usd | money }}</td>
+              <td class="num {% if node.yoy_delta_pct is not none and node.yoy_delta_pct > 0 %}loss{% elif node.yoy_delta_pct is not none and node.yoy_delta_pct < 0 %}gain{% endif %}">
+                {% if node.yoy_delta_pct is not none %}{{ node.yoy_delta_pct | pct(signed=True) }}{% else %}—{% endif %}
+              </td>
+            {% endcall %}
+          {% endfor %}
+          {% endfor %}
+          <tr class="cat-total-row">
+            <td><strong>Grand Total — {{ nested.scope_label }}</strong></td>
+            {% for yr in nested.years %}
+            {% set c = nested.total_cells[yr] %}
+            <td class="num"><strong>{{ c.annual_usd | money }}</strong></td>
+            <td class="num muted"><strong>{{ c.monthly_usd | money }}</strong></td>
+            {% endfor %}
+            <td class="num"><strong>{{ nested.total_avg_annual_usd | money }}</strong></td>
+            <td class="num muted"><strong>{{ nested.total_avg_monthly_usd | money }}</strong></td>
+            <td class="num {% if nested.total_yoy_delta_pct is not none and nested.total_yoy_delta_pct > 0 %}loss{% elif nested.total_yoy_delta_pct is not none and nested.total_yoy_delta_pct < 0 %}gain{% endif %}">
+              <strong>{% if nested.total_yoy_delta_pct is not none %}{{ nested.total_yoy_delta_pct | pct(signed=True) }}{% else %}—{% endif %}</strong>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</details>
+
+{% if report.deposit_rows %}
+<details id="yoy-deposits" class="section-card">
+  <summary>
+    <span>Cash Inflows / Deposits — Year-over-Year</span>
+    <span class="badge badge-ok">{{ plural(report.deposit_rows | length, 'type') }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table class="sortable">
+        <thead>
+          <tr>
+            <th>Deposit Type</th>
+            {% for yr in report.years %}
+            <th class="num">{{ yr }} Annual</th>
+            <th class="num">{{ yr }} /mo</th>
+            {% endfor %}
+            <th class="num">Avg Annual</th>
+            <th class="num">Avg /mo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for drow in report.deposit_rows %}
+          <tr>
+            <td><strong>{{ drow.deposit_type }}</strong></td>
+            {% for yr in report.years %}
+            {% set c = drow.cells[yr] %}
+            <td class="num gain">{{ c.annual_usd | money }}</td>
+            <td class="num muted">{{ c.monthly_usd | money }}</td>
+            {% endfor %}
+            <td class="num gain"><strong>{{ drow.avg_annual_usd | money }}</strong></td>
+            <td class="num muted">{{ drow.avg_monthly_usd | money }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+
+{% endif %}
+{% endblock %}

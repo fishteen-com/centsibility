@@ -1,0 +1,23 @@
+# Local macOS Docker dev override for testing against synthetic ./dev_data
+# Usage:
+#   uv run python scripts/generate_fixtures.py --output ./dev_data --with-docker-secrets
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Never use this override in production (disables Secure cookie flag for plain http://127.0.0.1).
+
+services:
+  actual-server:
+    volumes:
+      - ./dev_data/actual-data:/data:rw
+
+  centsibility:
+    environment:
+      - SECURE_COOKIES=false
+    volumes:
+      - ./dev_data/app:/data/app:rw
+
+secrets:
+  ui_passphrase_hash:
+    file: ./dev_data/secrets/ui_passphrase_hash.txt
+  session_secret:
+    file: ./dev_data/secrets/session_secret.txt

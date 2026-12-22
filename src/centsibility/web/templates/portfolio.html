@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% block title %}Portfolio &amp; Holdings — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Portfolio &amp; Cross-Account Holdings</h1>
+  <div class="dash-header-actions">
+    {% if has_any_holdings %}
+    <form method="post" action="/portfolio/refresh-prices" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <button type="submit" class="small">Refresh All Live Prices &amp; Dividends</button>
+    </form>
+    {% endif %}
+    <a class="btn btn-secondary btn-small" href="/setup/lots">Manage Taxable Lots</a>
+    <a class="btn btn-secondary btn-small" href="/setup/positions">Manage Retirement Holdings</a>
+  </div>
+</div>
+
+<div class="dash-kpi-grid">
+  <div class="kpi-card kpi-card-primary">
+    <div class="kpi-label"><span>Total Investable Portfolio</span></div>
+    <div class="kpi-value">{{ total_investable_usd | money }}</div>
+    <div class="kpi-sub">{{ plural(accounts | length, 'account') }} configured</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Taxable Brokerage</span></div>
+    <div class="kpi-value">{{ group_totals.taxable | money }}</div>
+    <div class="kpi-sub">
+      {% if has_lots %}
+      Unrealized G/L: <strong class="{% if total_taxable_gain_usd >= 0 %}gain{% else %}loss{% endif %}">{{ total_taxable_gain_usd | money(signed=True) }}</strong>
+      {% else %}
+      No taxable lots itemized
+      {% endif %}
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Tax-Deferred (401k / IRA)</span></div>
+    <div class="kpi-value">{{ group_totals.tax_deferred | money }}</div>
+    <div class="kpi-sub">Pre-tax retirement</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Tax-Free (Roth + HSA)</span></div>
+    <div class="kpi-value">{{ group_totals.tax_free | money }}</div>
+    <div class="kpi-sub">Cash / Treasury: {{ group_totals.cash | money }}</div>
+  </div>
+</div>
+
+<form method="get" action="/portfolio" class="row" data-auto-submit="select">
+  <label>
+    Tax Type
+    <select name="tax_type">
+      <option value="" {% if not tax_filter %}selected{% endif %}>All Tax Types</option>
+      <option value="taxable" {% if tax_filter == 'taxable' %}selected{% endif %}>Taxable Brokerage</option>
+      <option value="tax_deferred" {% if tax_filter == 'tax_deferred' %}selected{% endif %}>Tax-Deferred (401k / IRA)</option>
+      <option value="tax_free" {% if tax_filter == 'tax_free' %}selected{% endif %}>Tax-Free (Roth + HSA)</option>
+      <option value="cash" {% if tax_filter == 'cash' %}selected{% endif %}>Cash / Treasury</option>
+    </select>
+  </label>
+  <label>
+    Account
+    <select name="account_id">
+      <option value="">All Accounts</option>
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if account_filter == a.id %}selected{% endif %}>{{ a.name }} ({{ a.tax_bucket | label }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Search Ticker / Account
+    <input type="text" name="q" value="{{ search_q }}" placeholder="e.g. VTI, AAPL, FXAIX">
+  </label>
+  <label>
+    View
+    <select name="view">
+      <option value="ticker" {% if view_mode == 'ticker' %}selected{% endif %}>By Ticker (Aggregated Across Accounts)</option>
+      <option value="detail" {% if view_mode == 'detail' %}selected{% endif %}>By Account / Lot Detail</option>
+    </select>
+  </label>
+  <button type="submit" class="small">Apply Filter</button>
+  {% if tax_filter or account_filter or search_q %}
+  <a class="btn btn-secondary btn-small" href="/portfolio">Reset</a>
+  {% endif %}
+</form>
+
+{% if not has_any_holdings %}
+<div class="card mb-1">
+  <h2 class="m-0">No Itemized Holdings Yet</h2>
+  <p class="muted mt-03 mb-075">
+    Import or enter your <a href="/setup/lots">Taxable Brokerage Lots</a> and
+    <a href="/setup/positions">Retirement Holdings</a> to see how much of each stock or ETF you hold
+    across all accounts, track single-stock concentration, and refresh live prices in one click.
+  </p>
+</div>
+{% elif view_mode == 'ticker' %}
+<div id="holdings-table" class="dash-section-label">
+  <span>Holdings Aggregated by Ticker ({{ plural(ticker_rows | length, 'ticker') }} · {{ filtered_total_usd | money }})</span>
+  <span>Top 5 Concentration: {{ top5_pct }}%</span>
+</div>
+
+{% if ticker_rows %}
+<div class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Ticker</th>
+        <th>Accounts &amp; Tax Split</th>
+        <th class="num">Total Shares</th>
+        <th class="num">Price</th>
+        <th class="num">Total Value</th>
+        <th class="num">% of Portfolio</th>
+        <th class="num">Taxable G/L</th>
+        <th class="num">Est. Div/yr</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in ticker_rows %}
+      <tr class="year-row" data-detail-id="{{ r.row_id }}">
+        <td>
+          <button type="button" class="row-expand-btn" aria-expanded="false" aria-controls="{{ r.row_id }}" title="Expand per-account breakdown">▸</button>
+          <strong>{{ r.symbol }}</strong>
+          {% if r.is_concentrated %}
+          <span class="badge badge-warn">Concentrated</span>
+          {% endif %}
+        </td>
+        <td>
+          <div class="tax-split-badges">
+            {% for lbl, bcls, amt in r.tax_splits %}
+            <span class="badge {{ bcls }}">{{ lbl }}: {{ amt | money }}</span>
+            {% endfor %}
+          </div>
+          <span class="row-note">{{ r.accounts | join(', ') }}</span>
+        </td>
+        <td class="num">{{ r.total_shares }}</td>
+        <td class="num">{% if r.unit_price_usd is not none %}{{ r.unit_price_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num"><strong>{{ r.total_value_usd | money }}</strong></td>
+        <td class="num">{{ r.pct_of_total | pct }}</td>
+        <td class="num {% if r.has_taxable and r.taxable_gain_usd >= 0 %}gain{% elif r.has_taxable %}loss{% else %}muted{% endif %}">
+          {% if r.has_taxable %}{{ r.taxable_gain_usd | money(signed=True) }}{% else %}—{% endif %}
+        </td>
+        <td class="num muted">{% if r.est_annual_div_usd is not none %}{{ r.est_annual_div_usd | money }}{% else %}—{% endif %}</td>
+      </tr>
+      <tr id="{{ r.row_id }}" class="detail-row" hidden>
+        <td colspan="8" class="detail-cell">
+          <div class="dc-banner-row mb-075">
+            <strong>{{ r.symbol }} — Per-Account &amp; Lot Breakdown ({{ plural(r.entries | length, 'position/lot') }})</strong>
+            {% if r.is_concentrated %}
+            <a class="btn btn-secondary btn-small" href="/withdrawals?strategy=concentrated_derisk&amp;priority_symbol={{ r.symbol }}">De-Risk {{ r.symbol }} in Planner →</a>
+            {% endif %}
+          </div>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Tax Bucket</th>
+                <th>Acquired / Term</th>
+                <th class="num">Shares</th>
+                <th class="num">Cost Basis</th>
+                <th class="num">Market Value</th>
+                <th class="num">Unrealized G/L</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for e in r.entries %}
+              <tr>
+                <td><strong>{{ e.account_name }}</strong></td>
+                <td><span class="badge badge-muted">{{ e.tax_bucket | label }}</span></td>
+                <td class="muted">
+                  {% if e.acquired_date %}{{ e.acquired_date }} ({{ e.term | upper }}){% else %}Non-taxable{% endif %}
+                </td>
+                <td class="num">{{ e.shares }}</td>
+                <td class="num">{% if e.cost_basis_usd is not none %}{{ e.cost_basis_usd | money }}{% else %}—{% endif %}</td>
+                <td class="num"><strong>{{ e.market_value_usd | money }}</strong></td>
+                <td class="num {% if e.gain_usd is not none and e.gain_usd >= 0 %}gain{% elif e.gain_usd is not none %}loss{% else %}muted{% endif %}">
+                  {% if e.gain_usd is not none %}{{ e.gain_usd | money(signed=True) }}{% else %}—{% endif %}
+                </td>
+                <td><a class="btn btn-secondary btn-small" href="{{ e.edit_href }}">Edit</a></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="banner">No holdings match the active filter.</div>
+{% endif %}
+{% else %}
+<div class="dash-section-label">
+  <span>All Filtered Positions &amp; Lots ({{ plural(detail_entries | length, 'row') }} · {{ filtered_total_usd | money }})</span>
+  <span>Flat Account Detail</span>
+</div>
+{% if detail_entries %}
+<div class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Account</th>
+        <th>Tax Bucket</th>
+        <th>Symbol</th>
+        <th>Acquired / Term</th>
+        <th class="num">Shares</th>
+        <th class="num">Price</th>
+        <th class="num">Cost Basis</th>
+        <th class="num">Market Value</th>
+        <th class="num">Unrealized G/L</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in detail_entries %}
+      <tr>
+        <td><strong>{{ e.account_name }}</strong></td>
+        <td><span class="badge badge-muted">{{ e.tax_bucket | label }}</span></td>
+        <td><strong>{{ e.symbol }}</strong></td>
+        <td class="muted">{% if e.acquired_date %}{{ e.acquired_date }} ({{ e.term | upper }}){% else %}Non-taxable{% endif %}</td>
+        <td class="num">{{ e.shares }}</td>
+        <td class="num">{% if e.unit_price_usd is not none %}{{ e.unit_price_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num">{% if e.cost_basis_usd is not none %}{{ e.cost_basis_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num"><strong>{{ e.market_value_usd | money }}</strong></td>
+        <td class="num {% if e.gain_usd is not none and e.gain_usd >= 0 %}gain{% elif e.gain_usd is not none %}loss{% else %}muted{% endif %}">
+          {% if e.gain_usd is not none %}{{ e.gain_usd | money(signed=True) }}{% else %}—{% endif %}
+        </td>
+        <td><a class="btn btn-secondary btn-small" href="{{ e.edit_href }}">Edit</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="banner">No positions or lots match the active filter.</div>
+{% endif %}
+{% endif %}
+
+<div class="dash-two-col">
+  <div id="asset-location" class="dash-card">
+    <div class="dash-card-head">
+      <h2>Asset Location Matrix</h2>
+      <a href="/setup/accounts">Edit Allocations →</a>
+    </div>
+    <table class="compact-table">
+      <thead>
+        <tr>
+          <th>Asset Class</th>
+          <th class="num">Taxable</th>
+          <th class="num">Tax-Deferred</th>
+          <th class="num">Tax-Free</th>
+          <th class="num">Cash</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cls_key, cols in asset_location.items() %}
+        <tr>
+          <td><strong>{{ cls_key | label }}</strong></td>
+          <td class="num">{{ cols.taxable | money }}</td>
+          <td class="num">{{ cols.tax_deferred | money }}</td>
+          <td class="num">{{ cols.tax_free | money }}</td>
+          <td class="num">{{ cols.cash | money }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="unitemized-accounts" class="dash-card">
+    <div class="dash-card-head">
+      <h2>Unitemized Accounts (Manual Balances)</h2>
+      <span class="muted">{{ unitemized_total_usd | money }}</span>
+    </div>
+    {% if unitemized_accounts %}
+    <table class="compact-table">
+      <thead>
+        <tr>
+          <th>Account</th>
+          <th>Tax Type</th>
+          <th class="num">Balance</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in unitemized_accounts %}
+        <tr>
+          <td><strong>{{ u.account.name }}</strong></td>
+          <td class="muted">{{ u.tax_group_label }}</td>
+          <td class="num">{{ u.balance_usd | money }}</td>
+          <td><a class="action-link" href="{{ u.manage_href }}">Itemize →</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted m-0">All configured accounts are itemized with lots or holdings.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

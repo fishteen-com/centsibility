@@ -1,0 +1,625 @@
+# 2026 US State Income Tax Profiles (All 50 States + DC)
+# Pure-Decimal string values for exact arithmetic.
+# California ("CA") uses the dedicated full-fidelity FTB engine in `taxes_us_ca.py`
+# (exemption credit phaseouts, MHSA, Prop 13 / $1M mortgage cap, R&TC §17220, 2.5% early penalty).
+# All other states use these declarative profiles (no-tax, flat-tax, or progressive brackets).
+#
+# Fields:
+#   name: Human-readable state name
+#   mode: none | flat | progressive
+#   medicaid_expansion: true (138% FPL Medicaid floor) | false (100% FPL ACA floor)
+#   hsa_conforming: true (follows Federal HSA tax treatment) | false (CA, NJ)
+#   exempts_social_security: true | false
+#   exempts_us_treasury_interest: true (federal statutory exemption 31 U.S.C. §3124)
+#   exempts_retirement_distributions: true (IL, IA, MS, PA) | false
+#   early_penalty_rate: "0.00" (CA uses 0.025)
+#   flat_rate: Decimal string (for mode=flat)
+#   standard_deduction: { single: "...", mfj: "...", hoh: "...", mfs: "..." }
+#   brackets: { single: [{up_to: "...", rate: "..."}, ...], mfj: [...] }
+#   surtax_threshold: optional unindexed millionaire surtax threshold
+#   surtax_rate: optional surtax rate above surtax_threshold
+#   ltcg_excise_threshold: optional capital-gains-only excise threshold (WA)
+#   ltcg_excise_rate: optional capital-gains-only excise rate (WA)
+
+base_year: 2026
+
+states:
+  # ── No State Income Tax (9 states) ──────────────────────────────────────────
+  AK:
+    name: Alaska
+    mode: none
+    medicaid_expansion: true
+  FL:
+    name: Florida
+    mode: none
+    medicaid_expansion: false
+  NV:
+    name: Nevada
+    mode: none
+    medicaid_expansion: true
+  NH:
+    name: New Hampshire
+    mode: none
+    medicaid_expansion: true
+  SD:
+    name: South Dakota
+    mode: none
+    medicaid_expansion: true
+  TN:
+    name: Tennessee
+    mode: none
+    medicaid_expansion: false
+  TX:
+    name: Texas
+    mode: none
+    medicaid_expansion: false
+  WA:
+    name: Washington
+    mode: none
+    medicaid_expansion: true
+    ltcg_excise_threshold: "270000.00"
+    ltcg_excise_rate: "0.07"
+  WY:
+    name: Wyoming
+    mode: none
+    medicaid_expansion: false
+
+  # ── Flat Income Tax States ──────────────────────────────────────────────────
+  AZ:
+    name: Arizona
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.025"
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+  CO:
+    name: Colorado
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.044"
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+  GA:
+    name: Georgia
+    mode: flat
+    medicaid_expansion: false
+    flat_rate: "0.0519"
+    exempts_social_security: true
+    standard_deduction: { single: "12000.00", mfj: "24000.00", hoh: "12000.00", mfs: "12000.00" }
+  ID:
+    name: Idaho
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.05695"
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+  IL:
+    name: Illinois
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0495"
+    exempts_social_security: true
+    exempts_retirement_distributions: true
+    standard_deduction: { single: "2850.00", mfj: "5700.00", hoh: "2850.00", mfs: "2850.00" }
+  IN:
+    name: Indiana
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.030"
+    exempts_social_security: true
+    standard_deduction: { single: "1000.00", mfj: "2000.00", hoh: "1000.00", mfs: "1000.00" }
+  IA:
+    name: Iowa
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.038"
+    exempts_social_security: true
+    exempts_retirement_distributions: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+  KY:
+    name: Kentucky
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.040"
+    exempts_social_security: true
+    standard_deduction: { single: "3270.00", mfj: "6540.00", hoh: "3270.00", mfs: "3270.00" }
+  LA:
+    name: Louisiana
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.030"
+    exempts_social_security: true
+    standard_deduction: { single: "12500.00", mfj: "25000.00", hoh: "12500.00", mfs: "12500.00" }
+  MA:
+    name: Massachusetts
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.050"
+    exempts_social_security: true
+    standard_deduction: { single: "4400.00", mfj: "8800.00", hoh: "6800.00", mfs: "4400.00" }
+    surtax_threshold: "1083150.00"
+    surtax_rate: "0.04"
+  MI:
+    name: Michigan
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0425"
+    exempts_social_security: true
+    standard_deduction: { single: "5800.00", mfj: "11600.00", hoh: "5800.00", mfs: "5800.00" }
+  MS:
+    name: Mississippi
+    mode: flat
+    medicaid_expansion: false
+    flat_rate: "0.044"
+    exempts_social_security: true
+    exempts_retirement_distributions: true
+    standard_deduction: { single: "12300.00", mfj: "24600.00", hoh: "13400.00", mfs: "12300.00" }
+  NC:
+    name: North Carolina
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0425"
+    exempts_social_security: true
+    standard_deduction: { single: "12750.00", mfj: "25500.00", hoh: "19125.00", mfs: "12750.00" }
+  PA:
+    name: Pennsylvania
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0307"
+    exempts_social_security: true
+    exempts_retirement_distributions: true
+    standard_deduction: { single: "0.00", mfj: "0.00", hoh: "0.00", mfs: "0.00" }
+  UT:
+    name: Utah
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0455"
+    exempts_social_security: false
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+
+  # ── Progressive Income Tax States ───────────────────────────────────────────
+  CA:
+    name: California
+    mode: progressive
+    medicaid_expansion: true
+    hsa_conforming: false
+    exempts_social_security: true
+    early_penalty_rate: "0.025"
+
+  NY:
+    name: New York
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "8000.00", mfj: "16050.00", hoh: "11200.00", mfs: "8000.00" }
+    brackets:
+      single:
+        - { up_to: "8500.00", rate: "0.040" }
+        - { up_to: "11700.00", rate: "0.045" }
+        - { up_to: "13900.00", rate: "0.0525" }
+        - { up_to: "80650.00", rate: "0.055" }
+        - { up_to: "215400.00", rate: "0.060" }
+        - { up_to: "1077550.00", rate: "0.0685" }
+        - { up_to: "5000000.00", rate: "0.0965" }
+        - { up_to: "25000000.00", rate: "0.103" }
+        - { up_to: null, rate: "0.109" }
+      mfj:
+        - { up_to: "17150.00", rate: "0.040" }
+        - { up_to: "23600.00", rate: "0.045" }
+        - { up_to: "27900.00", rate: "0.0525" }
+        - { up_to: "161550.00", rate: "0.055" }
+        - { up_to: "323200.00", rate: "0.060" }
+        - { up_to: "2155350.00", rate: "0.0685" }
+        - { up_to: "5000000.00", rate: "0.0965" }
+        - { up_to: "25000000.00", rate: "0.103" }
+        - { up_to: null, rate: "0.109" }
+
+  NJ:
+    name: New Jersey
+    mode: progressive
+    medicaid_expansion: true
+    hsa_conforming: false
+    exempts_social_security: true
+    standard_deduction: { single: "1000.00", mfj: "2000.00", hoh: "1000.00", mfs: "1000.00" }
+    brackets:
+      single:
+        - { up_to: "20000.00", rate: "0.014" }
+        - { up_to: "35000.00", rate: "0.0175" }
+        - { up_to: "40000.00", rate: "0.035" }
+        - { up_to: "75000.00", rate: "0.05525" }
+        - { up_to: "500000.00", rate: "0.0637" }
+        - { up_to: "1000000.00", rate: "0.0897" }
+        - { up_to: null, rate: "0.1075" }
+      mfj:
+        - { up_to: "20000.00", rate: "0.014" }
+        - { up_to: "50000.00", rate: "0.0175" }
+        - { up_to: "70000.00", rate: "0.0245" }
+        - { up_to: "80000.00", rate: "0.035" }
+        - { up_to: "150000.00", rate: "0.05525" }
+        - { up_to: "500000.00", rate: "0.0637" }
+        - { up_to: "1000000.00", rate: "0.0897" }
+        - { up_to: null, rate: "0.1075" }
+
+  OR:
+    name: Oregon
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "2800.00", mfj: "5600.00", hoh: "4510.00", mfs: "2800.00" }
+    brackets:
+      single:
+        - { up_to: "4400.00", rate: "0.0475" }
+        - { up_to: "11050.00", rate: "0.0675" }
+        - { up_to: "125000.00", rate: "0.0875" }
+        - { up_to: null, rate: "0.099" }
+      mfj:
+        - { up_to: "8800.00", rate: "0.0475" }
+        - { up_to: "22100.00", rate: "0.0675" }
+        - { up_to: "250000.00", rate: "0.0875" }
+        - { up_to: null, rate: "0.099" }
+
+  VA:
+    name: Virginia
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "8500.00", mfj: "17000.00", hoh: "8500.00", mfs: "8500.00" }
+    brackets:
+      single:
+        - { up_to: "3000.00", rate: "0.020" }
+        - { up_to: "5000.00", rate: "0.030" }
+        - { up_to: "17000.00", rate: "0.050" }
+        - { up_to: null, rate: "0.0575" }
+      mfj:
+        - { up_to: "3000.00", rate: "0.020" }
+        - { up_to: "5000.00", rate: "0.030" }
+        - { up_to: "17000.00", rate: "0.050" }
+        - { up_to: null, rate: "0.0575" }
+
+  MD:
+    name: Maryland
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "2700.00", mfj: "5450.00", hoh: "5450.00", mfs: "2700.00" }
+    brackets:
+      single:
+        - { up_to: "1000.00", rate: "0.020" }
+        - { up_to: "2000.00", rate: "0.030" }
+        - { up_to: "3000.00", rate: "0.040" }
+        - { up_to: "100000.00", rate: "0.0475" }
+        - { up_to: "125000.00", rate: "0.050" }
+        - { up_to: "150000.00", rate: "0.0525" }
+        - { up_to: "250000.00", rate: "0.055" }
+        - { up_to: null, rate: "0.0575" }
+      mfj:
+        - { up_to: "1000.00", rate: "0.020" }
+        - { up_to: "2000.00", rate: "0.030" }
+        - { up_to: "3000.00", rate: "0.040" }
+        - { up_to: "150000.00", rate: "0.0475" }
+        - { up_to: "175000.00", rate: "0.050" }
+        - { up_to: "225000.00", rate: "0.0525" }
+        - { up_to: "300000.00", rate: "0.055" }
+        - { up_to: null, rate: "0.0575" }
+
+  MN:
+    name: Minnesota
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: false
+    standard_deduction: { single: "14950.00", mfj: "29900.00", hoh: "22450.00", mfs: "14950.00" }
+    brackets:
+      single:
+        - { up_to: "32570.00", rate: "0.0535" }
+        - { up_to: "106990.00", rate: "0.0680" }
+        - { up_to: "198630.00", rate: "0.0785" }
+        - { up_to: null, rate: "0.0985" }
+      mfj:
+        - { up_to: "47620.00", rate: "0.0535" }
+        - { up_to: "189180.00", rate: "0.0680" }
+        - { up_to: "330410.00", rate: "0.0785" }
+        - { up_to: null, rate: "0.0985" }
+
+  CT:
+    name: Connecticut
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "24000.00", hoh: "19000.00", mfs: "12000.00" }
+    brackets:
+      single:
+        - { up_to: "10000.00", rate: "0.020" }
+        - { up_to: "50000.00", rate: "0.045" }
+        - { up_to: "100000.00", rate: "0.055" }
+        - { up_to: "200000.00", rate: "0.060" }
+        - { up_to: "250000.00", rate: "0.065" }
+        - { up_to: "500000.00", rate: "0.069" }
+        - { up_to: null, rate: "0.0699" }
+      mfj:
+        - { up_to: "20000.00", rate: "0.020" }
+        - { up_to: "100000.00", rate: "0.045" }
+        - { up_to: "200000.00", rate: "0.055" }
+        - { up_to: "400000.00", rate: "0.060" }
+        - { up_to: "500000.00", rate: "0.065" }
+        - { up_to: "1000000.00", rate: "0.069" }
+        - { up_to: null, rate: "0.0699" }
+
+  DC:
+    name: District of Columbia
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+    brackets:
+      single:
+        - { up_to: "10000.00", rate: "0.040" }
+        - { up_to: "40000.00", rate: "0.060" }
+        - { up_to: "60000.00", rate: "0.065" }
+        - { up_to: "250000.00", rate: "0.085" }
+        - { up_to: "500000.00", rate: "0.0925" }
+        - { up_to: "1000000.00", rate: "0.0975" }
+        - { up_to: null, rate: "0.1075" }
+      mfj:
+        - { up_to: "10000.00", rate: "0.040" }
+        - { up_to: "40000.00", rate: "0.060" }
+        - { up_to: "60000.00", rate: "0.065" }
+        - { up_to: "250000.00", rate: "0.085" }
+        - { up_to: "500000.00", rate: "0.0925" }
+        - { up_to: "1000000.00", rate: "0.0975" }
+        - { up_to: null, rate: "0.1075" }
+
+  WI:
+    name: Wisconsin
+    mode: progressive
+    medicaid_expansion: false
+    exempts_social_security: true
+    standard_deduction: { single: "13560.00", mfj: "25110.00", hoh: "17500.00", mfs: "11930.00" }
+    brackets:
+      single:
+        - { up_to: "14680.00", rate: "0.035" }
+        - { up_to: "29370.00", rate: "0.044" }
+        - { up_to: "323290.00", rate: "0.053" }
+        - { up_to: null, rate: "0.0765" }
+      mfj:
+        - { up_to: "19580.00", rate: "0.035" }
+        - { up_to: "39150.00", rate: "0.044" }
+        - { up_to: "431060.00", rate: "0.053" }
+        - { up_to: null, rate: "0.0765" }
+
+  OH:
+    name: Ohio
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "26050.00", mfj: "26050.00", hoh: "26050.00", mfs: "26050.00" }
+    brackets:
+      single:
+        - { up_to: "73950.00", rate: "0.0275" }
+        - { up_to: null, rate: "0.035" }
+      mfj:
+        - { up_to: "73950.00", rate: "0.0275" }
+        - { up_to: null, rate: "0.035" }
+
+  # Remaining US states (simplified effective/top-bracket schedules; overrideable via custom_state_effective_rate)
+  AL:
+    name: Alabama
+    mode: flat
+    medicaid_expansion: false
+    flat_rate: "0.050"
+    exempts_social_security: true
+    standard_deduction: { single: "3000.00", mfj: "8500.00", hoh: "5200.00", mfs: "4250.00" }
+  AR:
+    name: Arkansas
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.039"
+    exempts_social_security: true
+    standard_deduction: { single: "2410.00", mfj: "4820.00", hoh: "2410.00", mfs: "2410.00" }
+  DE:
+    name: Delaware
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "3250.00", mfj: "6500.00", hoh: "3250.00", mfs: "3250.00" }
+    brackets:
+      single:
+        - { up_to: "2000.00", rate: "0.00" }
+        - { up_to: "5000.00", rate: "0.022" }
+        - { up_to: "10000.00", rate: "0.039" }
+        - { up_to: "20000.00", rate: "0.048" }
+        - { up_to: "25000.00", rate: "0.052" }
+        - { up_to: "60000.00", rate: "0.0555" }
+        - { up_to: null, rate: "0.066" }
+      mfj:
+        - { up_to: "2000.00", rate: "0.00" }
+        - { up_to: "5000.00", rate: "0.022" }
+        - { up_to: "10000.00", rate: "0.039" }
+        - { up_to: "20000.00", rate: "0.048" }
+        - { up_to: "25000.00", rate: "0.052" }
+        - { up_to: "60000.00", rate: "0.0555" }
+        - { up_to: null, rate: "0.066" }
+  HI:
+    name: Hawaii
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "4400.00", mfj: "8800.00", hoh: "6424.00", mfs: "4400.00" }
+    brackets:
+      single:
+        - { up_to: "9600.00", rate: "0.014" }
+        - { up_to: "14400.00", rate: "0.032" }
+        - { up_to: "19200.00", rate: "0.055" }
+        - { up_to: "48000.00", rate: "0.072" }
+        - { up_to: "150000.00", rate: "0.0825" }
+        - { up_to: "200000.00", rate: "0.100" }
+        - { up_to: null, rate: "0.110" }
+      mfj:
+        - { up_to: "19200.00", rate: "0.014" }
+        - { up_to: "28800.00", rate: "0.032" }
+        - { up_to: "38400.00", rate: "0.055" }
+        - { up_to: "96000.00", rate: "0.072" }
+        - { up_to: "300000.00", rate: "0.0825" }
+        - { up_to: "400000.00", rate: "0.100" }
+        - { up_to: null, rate: "0.110" }
+  KS:
+    name: Kansas
+    mode: progressive
+    medicaid_expansion: false
+    exempts_social_security: true
+    standard_deduction: { single: "3605.00", mfj: "8240.00", hoh: "6180.00", mfs: "4120.00" }
+    brackets:
+      single:
+        - { up_to: "23000.00", rate: "0.052" }
+        - { up_to: null, rate: "0.0558" }
+      mfj:
+        - { up_to: "46000.00", rate: "0.052" }
+        - { up_to: null, rate: "0.0558" }
+  ME:
+    name: Maine
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+    brackets:
+      single:
+        - { up_to: "26800.00", rate: "0.058" }
+        - { up_to: "63450.00", rate: "0.0675" }
+        - { up_to: null, rate: "0.0715" }
+      mfj:
+        - { up_to: "53600.00", rate: "0.058" }
+        - { up_to: "126900.00", rate: "0.0675" }
+        - { up_to: null, rate: "0.0715" }
+  MO:
+    name: Missouri
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.047"
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+  MT:
+    name: Montana
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: false
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+    brackets:
+      single:
+        - { up_to: "21100.00", rate: "0.047" }
+        - { up_to: null, rate: "0.059" }
+      mfj:
+        - { up_to: "42200.00", rate: "0.047" }
+        - { up_to: null, rate: "0.059" }
+  NE:
+    name: Nebraska
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0455"
+    exempts_social_security: true
+    standard_deduction: { single: "8600.00", mfj: "17200.00", hoh: "12650.00", mfs: "8600.00" }
+  NM:
+    name: New Mexico
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+    brackets:
+      single:
+        - { up_to: "5500.00", rate: "0.015" }
+        - { up_to: "16500.00", rate: "0.032" }
+        - { up_to: "33500.00", rate: "0.047" }
+        - { up_to: "210000.00", rate: "0.049" }
+        - { up_to: null, rate: "0.059" }
+      mfj:
+        - { up_to: "8000.00", rate: "0.015" }
+        - { up_to: "25000.00", rate: "0.032" }
+        - { up_to: "50000.00", rate: "0.047" }
+        - { up_to: "315000.00", rate: "0.049" }
+        - { up_to: null, rate: "0.059" }
+  ND:
+    name: North Dakota
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+    brackets:
+      single:
+        - { up_to: "48475.00", rate: "0.00" }
+        - { up_to: "244825.00", rate: "0.0195" }
+        - { up_to: null, rate: "0.025" }
+      mfj:
+        - { up_to: "80975.00", rate: "0.00" }
+        - { up_to: "298075.00", rate: "0.0195" }
+        - { up_to: null, rate: "0.025" }
+  OK:
+    name: Oklahoma
+    mode: flat
+    medicaid_expansion: true
+    flat_rate: "0.0475"
+    exempts_social_security: true
+    standard_deduction: { single: "6350.00", mfj: "12700.00", hoh: "9350.00", mfs: "6350.00" }
+  RI:
+    name: Rhode Island
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: false
+    standard_deduction: { single: "10900.00", mfj: "21800.00", hoh: "16350.00", mfs: "10900.00" }
+    brackets:
+      single:
+        - { up_to: "79900.00", rate: "0.0375" }
+        - { up_to: "181650.00", rate: "0.0475" }
+        - { up_to: null, rate: "0.0599" }
+      mfj:
+        - { up_to: "79900.00", rate: "0.0375" }
+        - { up_to: "181650.00", rate: "0.0475" }
+        - { up_to: null, rate: "0.0599" }
+  SC:
+    name: South Carolina
+    mode: progressive
+    medicaid_expansion: false
+    exempts_social_security: true
+    standard_deduction: { single: "15000.00", mfj: "30000.00", hoh: "22500.00", mfs: "15000.00" }
+    brackets:
+      single:
+        - { up_to: "3560.00", rate: "0.00" }
+        - { up_to: "17830.00", rate: "0.030" }
+        - { up_to: null, rate: "0.062" }
+      mfj:
+        - { up_to: "3560.00", rate: "0.00" }
+        - { up_to: "17830.00", rate: "0.030" }
+        - { up_to: null, rate: "0.062" }
+  VT:
+    name: Vermont
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: false
+    standard_deduction: { single: "7400.00", mfj: "14800.00", hoh: "11100.00", mfs: "7400.00" }
+    brackets:
+      single:
+        - { up_to: "47900.00", rate: "0.0335" }
+        - { up_to: "116000.00", rate: "0.066" }
+        - { up_to: "242000.00", rate: "0.076" }
+        - { up_to: null, rate: "0.0875" }
+      mfj:
+        - { up_to: "79950.00", rate: "0.0335" }
+        - { up_to: "193300.00", rate: "0.066" }
+        - { up_to: "294600.00", rate: "0.076" }
+        - { up_to: null, rate: "0.0875" }
+  WV:
+    name: West Virginia
+    mode: progressive
+    medicaid_expansion: true
+    exempts_social_security: true
+    standard_deduction: { single: "2000.00", mfj: "4000.00", hoh: "2000.00", mfs: "2000.00" }
+    brackets:
+      single:
+        - { up_to: "10000.00", rate: "0.0222" }
+        - { up_to: "25000.00", rate: "0.0296" }
+        - { up_to: "40000.00", rate: "0.0333" }
+        - { up_to: "60000.00", rate: "0.0444" }
+        - { up_to: null, rate: "0.0482" }
+      mfj:
+        - { up_to: "10000.00", rate: "0.0222" }
+        - { up_to: "25000.00", rate: "0.0296" }
+        - { up_to: "40000.00", rate: "0.0333" }
+        - { up_to: "60000.00", rate: "0.0444" }
+        - { up_to: null, rate: "0.0482" }

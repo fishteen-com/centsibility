@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% from "_macros.html" import elig_badge %}
+{% block title %}Cash Flow: Recurring Bills &amp; Subscriptions — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Recurring Bills &amp; Subscriptions</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/expenses">Spending Overview</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions">Transactions</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/import">Import &amp; Rules</a>
+  </div>
+</div>
+
+<p class="muted intro-lead">
+  Automatically detects repeating monthly, biweekly, quarterly, and annual charges across your imported
+  statements, estimates total annual subscription cost, flags price increases, and projects upcoming bills.
+</p>
+
+<div class="dash-kpi-grid">
+  <div class="kpi-card kpi-card-primary">
+    <div class="kpi-label"><span>Est. Monthly Recurring</span></div>
+    <div class="kpi-value">{{ report.total_monthly_usd | money }}</div>
+    <div class="kpi-sub">{{ plural(report.series | length, 'detected series', 'detected series') }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Est. Annual Cost</span></div>
+    <div class="kpi-value">{{ report.total_annual_usd | money }}</div>
+    <div class="kpi-sub">Projected from latest charge amounts</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Expected Next 30 Days</span></div>
+    <div class="kpi-value">{{ report.upcoming_30d_total_usd | money }}</div>
+    <div class="kpi-sub">{{ plural(report.upcoming_30d | length, 'upcoming bill') }} (as of {{ report.as_of_date }})</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Price-Creep Alerts</span></div>
+    <div class="kpi-value {% if report.price_creep_alerts %}loss{% else %}gain{% endif %}">{{ report.price_creep_alerts | length }}</div>
+    <div class="kpi-sub">Latest charge up &ge;3% (&ge;$1) vs. prior avg</div>
+  </div>
+</div>
+
+{% if not report.series %}
+<div class="card">
+  <p class="muted m-0">
+    No recurring bill patterns detected yet. Import at least 3 months of bank or credit-card statements
+    at <a href="/expenses/import">Import &amp; Rules</a> to detect monthly subscriptions and bills.
+  </p>
+</div>
+{% else %}
+
+{% if report.upcoming_30d %}
+<details id="upcoming-bills" class="section-card" open>
+  <summary>
+    <span>Upcoming Bills (Next 30 Days)</span>
+    <span class="badge badge-info">{{ plural(report.upcoming_30d | length, 'bill') }} · {{ report.upcoming_30d_total_usd | money }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Expected Date</th>
+            <th>Merchant</th>
+            <th>Account</th>
+            <th>Category</th>
+            <th>Cadence</th>
+            <th class="num">Est. Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in report.upcoming_30d %}
+          <tr>
+            <td><strong>{{ s.next_expected_date }}</strong></td>
+            <td><a href="/expenses/transactions?year=all&amp;q={{ s.merchant | urlencode }}"><strong>{{ s.merchant }}</strong></a></td>
+            <td class="muted">{{ s.account_name }}</td>
+            <td>{{ s.category }}</td>
+            <td><span class="badge badge-muted">{{ s.cadence | capitalize }}</span></td>
+            <td class="num"><strong>{{ s.latest_amount_usd | money }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+
+<details id="all-recurring" class="section-card" open>
+  <summary>
+    <span>All Detected Recurring Bills &amp; Subscriptions</span>
+    <span class="badge badge-info">{{ plural(report.series | length, 'series', 'series') }} · {{ report.total_annual_usd | money }}/yr</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table class="sortable compact-table recurring-table">
+        <thead>
+          <tr>
+            <th>Merchant</th>
+            <th>Cadence</th>
+            <th>Last Paid</th>
+            <th class="num">Latest / Price Trend</th>
+            <th class="num">Est. /mo</th>
+            <th class="num">Est. /yr</th>
+            <th class="num recurring-action-col" data-nosort="true">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in report.series %}
+          <tr>
+            <td data-sort="{{ s.merchant | lower }}">
+              <div>
+                <a href="/expenses/transactions?year=all&amp;q={{ s.merchant | urlencode }}"><strong>{{ s.merchant }}</strong></a>
+              </div>
+              <div class="muted row-note recurring-meta">
+                <span>{{ s.category }}</span>
+                {{ elig_badge(s.spend_bucket) }}
+              </div>
+            </td>
+            <td data-sort="{{ s.occurrences }}" title="First: {{ s.first_date }} · Last: {{ s.last_date }} · Next est.: {{ s.next_expected_date }}">
+              <div><span class="badge badge-muted">{{ s.cadence | capitalize }}</span></div>
+              <div class="muted recurring-span">{{ plural(s.occurrences, 'charge') }} · {{ s.first_date.strftime('%Y-%m') }} &rarr; {{ s.last_date.strftime('%Y-%m') }}</div>
+            </td>
+            <td class="muted nowrap">{{ s.last_date }}</td>
+            <td class="num" data-sort="{{ s.latest_amount_usd }}">
+              <div><strong>{{ s.latest_amount_usd | money }}</strong></div>
+              <div class="row-note">
+                {% if s.has_price_creep %}
+                <span class="badge badge-warn">{{ s.price_delta_usd | money(signed=True) }}{% if s.price_delta_pct is not none %} ({{ s.price_delta_pct | pct(signed=True) }}){% endif %}</span>
+                {% elif s.price_delta_usd <= -1 %}
+                <span class="gain">{{ s.price_delta_usd | money(signed=True) }}</span>
+                {% else %}
+                <span class="muted">Stable</span>
+                {% endif %}
+              </div>
+            </td>
+            <td class="num" data-sort="{{ s.estimated_monthly_usd }}">{{ s.estimated_monthly_usd | money }}</td>
+            <td class="num" data-sort="{{ s.estimated_annual_usd }}"><strong>{{ s.estimated_annual_usd | money }}</strong></td>
+            <td class="num recurring-action-col">
+              <form method="post" action="/expenses/recurring/dismiss" class="m-0">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <input type="hidden" name="merchant" value="{{ s.merchant }}">
+                <button type="submit" class="secondary small" title="Hide '{{ s.merchant }}' as not a recurring bill">Dismiss</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+
+{% if dismissed_merchants %}
+<details id="dismissed-recurring" class="section-card">
+  <summary>
+    <span>Dismissed (Not Recurring)</span>
+    <span class="badge badge-muted">{{ plural(dismissed_merchants | length, 'merchant') }}</span>
+  </summary>
+  <div class="section-body">
+    <p class="muted m-0">
+      Merchants dismissed below are excluded from Recurring Bills &amp; Subscriptions and its totals.
+    </p>
+    <div class="table-wrap mt-06">
+      <table>
+        <thead>
+          <tr>
+            <th>Merchant</th>
+            <th class="num">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for mkey, mlabel, _ts in dismissed_merchants %}
+          <tr>
+            <td><a href="/expenses/transactions?year=all&amp;q={{ mlabel | urlencode }}">{{ mlabel }}</a></td>
+            <td class="num">
+              <form method="post" action="/expenses/recurring/restore" class="m-0">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <input type="hidden" name="merchant_key" value="{{ mkey }}">
+                <input type="hidden" name="merchant_label" value="{{ mlabel }}">
+                <button type="submit" class="secondary small">Restore</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+{% endblock %}

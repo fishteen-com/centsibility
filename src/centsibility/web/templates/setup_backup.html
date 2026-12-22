@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Setup: Backup &amp; Restore — Centsibility{% endblock %}
+{% block content %}
+<h1>Set Up — Backup &amp; Restore</h1>
+
+<div class="split">
+  <div class="card">
+    <h2>Download Full Backup</h2>
+    <p class="muted">
+      Export your complete retirement plan (Profile, Income Streams, Real Estate, Accounts, Roth
+      Cohorts, Taxable Lots, Retirement Holdings, and Spending Budget) as a portable JSON backup file.
+      <em>Note: Standalone Spending Analyzer transactions, rules, and trips stay in SQLite and can be exported separately as CSV/Excel from the Spending Analyzer.</em>
+    </p>
+    <a class="btn" href="/setup/backup/export.json">Download centsibility_backup.json</a>
+  </div>
+
+  <div class="card">
+    <h2>Restore from JSON Backup</h2>
+    <p class="muted">
+      Validates every field and atomically replaces your current plan data with the contents of the
+      selected backup file.
+    </p>
+    <form method="post" action="/setup/backup/import" enctype="multipart/form-data" data-confirm="Restore from this backup? This will replace your current plan data.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <label class="mb-075">
+        Centsibility JSON Backup File
+        <input type="file" name="backup_file" accept=".json,application/json" required>
+      </label>
+      <button type="submit" class="danger">Restore &amp; Replace Current Plan</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

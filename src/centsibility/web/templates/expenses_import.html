@@ -1,0 +1,858 @@
+{% extends "base.html" %}
+{% from "_macros.html" import elig_badge %}
+{% block title %}Cash Flow: Import &amp; Rules — Centsibility{% endblock %}
+{% block scripts %}<script src="{{ asset_url('import_rules.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Import &amp; Rules</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions">Transactions</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/categories">Categories</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/summary">Annual Report</a>
+  </div>
+</div>
+
+<div class="banner">
+  <strong>Standalone Mode:</strong> Imported transactions and rules live locally in Centsibility's
+  SQLite database and are kept <strong>completely separate</strong> from your retirement
+  <a href="/setup/spending">Monthly Expense Estimate</a> and Planning simulations until you verify
+  everything looks right.
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Imported Transactions</div>
+    <div class="stat">{{ stats.total_count }}</div>
+    <div class="muted">{{ plural(stats.year_count, 'year') }} · {{ plural(stats.bank_count, 'institution') }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Unreviewed Withdrawals (All Years)</div>
+    <div class="stat {% if stats.unreviewed_count > 0 %}loss{% else %}gain{% endif %}">{{ stats.unreviewed_count }}</div>
+    <div class="muted">
+      {% if stats.unreviewed_count > 0 %}
+      <a href="/expenses/transactions?year=all&amp;eligible=Unreviewed">Review all {{ stats.unreviewed_count }} →</a>
+      {% else %}
+      All caught up
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted">Active Auto-Tag Rules</div>
+    <div class="stat">{{ rules | selectattr('enabled') | list | length }}</div>
+    <div class="muted">{{ rules | length }} total configured</div>
+  </div>
+</div>
+
+{% if rerun_preview %}
+<div id="rerun-diff-preview" class="card mb-125 card-accent">
+  <h2>Re-Run Rules Diff Preview — {{ rerun_preview.scope_label }}</h2>
+  <p>
+    <span class="badge {% if rerun_preview.total_changed_count > 0 %}badge-ok{% else %}badge-muted{% endif %}">
+      {{ plural(rerun_preview.total_changed_count, 'row') }} would change ({{ rerun_preview.total_changed_usd | money }})
+    </span>
+    {% if rerun_preview.newly_categorized_count > 0 %}
+    <span class="badge badge-info">{{ rerun_preview.newly_categorized_count }} Newly Categorized</span>
+    {% endif %}
+    {% if rerun_preview.recategorized_count > 0 %}
+    <span class="badge badge-warn">{{ rerun_preview.recategorized_count }} Recategorized</span>
+    {% endif %}
+    <span class="badge badge-muted">{{ rerun_preview.total_evaluated }} Evaluated</span>
+    {% if rerun_preview.manual_skipped_count > 0 %}
+    <span class="badge badge-muted">{{ rerun_preview.manual_skipped_count }} Manual Overrides Protected</span>
+    {% endif %}
+  </p>
+
+  {% if rerun_preview.total_changed_count == 0 %}
+  <p class="muted">
+    No transactions would change under the current active rules ({{ rerun_preview.scope_label }}).
+    No database changes were made.
+  </p>
+  <a class="btn btn-secondary" href="/expenses/import">Done</a>
+  {% else %}
+  <div class="banner">
+    <strong>Automatic Backup Enabled:</strong> Confirming below will save a consistent SQLite backup
+    before updating any transactions. You can review or restore backups in the
+    <a href="#auto-backups">Automatic Backups</a> section below.
+  </div>
+
+  <div class="actions">
+    <form method="post" action="/expenses/rules/rerun" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="include_all_non_manual" value="{{ 'true' if rerun_preview.include_all_non_manual else 'false' }}">
+      <button type="submit">Backup &amp; Apply {{ plural(rerun_preview.total_changed_count, 'Change') }}</button>
+    </form>
+    <a class="btn btn-secondary" href="/expenses/import">Cancel (Make No Changes)</a>
+  </div>
+
+  {% if rerun_preview.bucket_deltas %}
+  <h3 class="mt-06">Net Spend Type Shifts</h3>
+  <div class="table-wrap mb-075">
+    <table class="compact-table">
+      <thead>
+        <tr>
+          <th>Spend Type Bucket</th>
+          <th class="num">Row Delta</th>
+          <th class="num">Net USD Shift</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for bd in rerun_preview.bucket_deltas %}
+        <tr>
+          <td><strong>{{ bd.bucket }}</strong></td>
+          <td class="num {% if bd.count_delta > 0 %}gain{% elif bd.count_delta < 0 %}loss{% endif %}">
+            {% if bd.count_delta > 0 %}+{% endif %}{{ bd.count_delta }}
+          </td>
+          <td class="num {% if bd.usd_delta > 0 %}gain{% elif bd.usd_delta < 0 %}loss{% endif %}">
+            <strong>{{ bd.usd_delta | money(signed=True) }}</strong>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if rerun_preview.transition_groups %}
+  <h3 class="mt-06">Changes Grouped by Rule &amp; Transition ({{ rerun_preview.transition_groups | length }})</h3>
+  <div class="table-wrap mb-075">
+    <table class="compact-table">
+      <thead>
+        <tr>
+          <th>Rule</th>
+          <th>Before</th>
+          <th>After</th>
+          <th class="num">Rows</th>
+          <th class="num">Total USD</th>
+          <th>Sample Descriptions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for grp in rerun_preview.transition_groups %}
+        <tr class="{% if grp.is_recategorization %}row-warn{% endif %}">
+          <td>
+            <strong>{{ grp.rule_name }}</strong>
+            {% if grp.is_recategorization %}<span class="badge badge-warn">Recategorized</span>{% endif %}
+          </td>
+          <td class="muted">{{ grp.before_label }}</td>
+          <td><strong>{{ grp.after_label }}</strong></td>
+          <td class="num">{{ grp.row_count }}</td>
+          <td class="num">{{ grp.total_usd | money }}</td>
+          <td class="muted">{{ grp.sample_descriptions | join(' · ') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <details class="section-card" {% if rerun_preview.total_changed_count <= 25 %}open{% endif %}>
+    <summary>
+      <span>Detailed Row-by-Row Diff</span>
+      <span class="badge badge-info">{{ rerun_preview.changed_rows | length }} shown{% if rerun_preview.truncated %} of {{ rerun_preview.total_changed_count }}{% endif %}</span>
+    </summary>
+    <div class="section-body">
+      <div class="table-wrap">
+        <table class="compact-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Account</th>
+              <th>Description</th>
+              <th class="num">Amount</th>
+              <th>Before</th>
+              <th>After</th>
+              <th>Rule</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rerun_preview.changed_rows %}
+            <tr class="{% if row.is_recategorization %}row-warn{% endif %}">
+              <td>{{ row.tx_date }}</td>
+              <td class="muted">{{ row.account_name }}</td>
+              <td>{{ row.description }}</td>
+              <td class="num {% if row.is_deposit %}gain{% endif %}">{% if row.is_deposit %}+{% endif %}{{ row.amount_usd | money }}</td>
+              <td class="muted">
+                {% if row.is_deposit %}
+                {{ row.before_deposit_type or '(Untagged)' }} [{{ row.before_eligible_deposit or 'None' }}]
+                {% else %}
+                {{ row.before_expense_type or '(Uncategorized)' }} [{{ row.before_eligible_expense }}]
+                {% endif %}
+              </td>
+              <td>
+                <strong>
+                  {% if row.is_deposit %}
+                  {{ row.after_deposit_type or '(Untagged)' }} [{{ row.after_eligible_deposit or 'None' }}]
+                  {% else %}
+                  {{ row.after_expense_type or '(Uncategorized)' }} [{{ row.after_eligible_expense }}]
+                  {% endif %}
+                </strong>
+              </td>
+              <td class="muted">{{ row.rule_name }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if rerun_preview.truncated %}
+      <p class="muted mt-035 m-0">Showing first {{ rerun_preview.changed_rows | length }} of {{ rerun_preview.total_changed_count }} changed rows (recategorizations listed first).</p>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if import_preview %}
+<div class="card mb-125 card-accent">
+  <h2>Import Preview — {{ import_preview.detected_format | label }}</h2>
+  <p>
+    <span class="badge badge-ok">+{{ import_preview.new_count }} New</span>
+    <span class="badge badge-muted">{{ import_preview.duplicate_count }} Duplicates Skipped</span>
+    <span class="badge badge-info">{{ import_preview.auto_categorized_count }} Auto-Categorized</span>
+    <span class="badge {% if import_preview.unreviewed_count > 0 %}{% else %}badge-ok{% endif %}">{{ import_preview.unreviewed_count }} Unreviewed</span>
+    {% if import_preview.skipped_pending_count > 0 %}
+    <span class="badge badge-muted">{{ import_preview.skipped_pending_count }} Pending Skipped</span>
+    {% endif %}
+    <span class="muted">
+      (New Withdrawals {{ import_preview.total_new_withdrawals_usd | money }} ·
+      New Deposits/Credits {{ import_preview.total_new_deposits_usd | money }})
+    </span>
+  </p>
+
+  {% if import_preview.warnings %}
+  <div class="banner banner-warn">
+    {% for w in import_preview.warnings %}<div>{{ w }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
+  {% if import_preview.new_count > 0 %}
+  <div class="actions">
+    <form method="post" action="/expenses/import/commit" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="payload_json" value="{{ import_preview.payload_json }}">
+      <button type="submit">Confirm Import ({{ plural(import_preview.new_count, 'new row') }})</button>
+    </form>
+    <a class="btn btn-secondary" href="/expenses/import">Cancel</a>
+  </div>
+
+  <div class="table-wrap mt-06">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Account</th>
+          <th>Description</th>
+          <th>Issuer Cat</th>
+          <th class="num">Withdrawals</th>
+          <th class="num">Deposits</th>
+          <th>Expense Type</th>
+          <th>Spend Type</th>
+          <th>Matched Rule</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in import_preview.new_rows[:50] %}
+        {% set tx = row.tx %}
+        <tr>
+          <td>{{ tx.tx_date }}</td>
+          <td>{{ tx.account_name }}</td>
+          <td>{{ tx.description }}</td>
+          <td class="muted">{{ tx.issuer_category or '—' }}</td>
+          <td class="num">{% if tx.withdrawals_usd > 0 %}{{ tx.withdrawals_usd | money }}{% else %}—{% endif %}</td>
+          <td class="num">{% if tx.deposits_usd > 0 %}{{ tx.deposits_usd | money }}{% else %}—{% endif %}</td>
+          <td>{{ tx.expense_type or '—' }}</td>
+          <td>{{ elig_badge(tx.eligible_expense) }}</td>
+          <td class="muted">{{ row.matched_rule_name or ('Auto-default' if tx.expense_type and tx.account_kind.value == 'credit_card' and tx.expense_type != 'CC Payment' else '—') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if import_preview.new_count > 50 %}
+  <p class="muted mt-035">Showing first 50 of {{ import_preview.new_count }} new rows.</p>
+  {% endif %}
+  {% else %}
+  <p class="muted">All {{ import_preview.total_parsed }} parsed row(s) are already in the database (duplicates skipped).</p>
+  <a class="btn btn-secondary" href="/expenses/import">Done</a>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if custom_mapper_csv and custom_mapper_headers %}
+<div class="card mb-125 card-accent">
+  <h2>Generic CSV Column Mapper</h2>
+  <p class="muted">Map your CSV columns below, then click Preview Mapped Import.</p>
+  <form method="post" action="/expenses/import/preview">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="csv_format" value="custom">
+    <input type="hidden" name="raw_csv_text" value="{{ custom_mapper_csv }}">
+    <div class="form-grid">
+      <label>Institution Slug
+        <input type="text" name="map_source_bank" value="custom" required>
+      </label>
+      <label>Account Name
+        <input type="text" name="map_account_name" value="Checking" required>
+      </label>
+      <label>Account Type
+        <select name="map_account_kind">
+          {% for ak in account_kinds %}
+          <option value="{{ ak.value }}">{{ ak | label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Date Column
+        <select name="map_date_col" required>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Description Column
+        <select name="map_description_col" required>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Single Amount Column (leave blank if separate Debit/Credit)
+        <select name="map_amount_col">
+          <option value="">— None (use Debit/Credit) —</option>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Amount Sign Convention
+        <select name="map_sign_mode">
+          <option value="negative_is_spend">Negative = Spend (Chase style)</option>
+          <option value="positive_is_spend">Positive = Spend (Discover style)</option>
+        </select>
+      </label>
+      <label>Withdrawals / Debit Column (optional)
+        <select name="map_debit_col">
+          <option value="">— None —</option>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Deposits / Credit Column (optional)
+        <select name="map_credit_col">
+          <option value="">— None —</option>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Account Column (optional)
+        <select name="map_account_col">
+          <option value="">— None —</option>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Category Column (optional)
+        <select name="map_category_col">
+          <option value="">— None —</option>
+          {% for h in custom_mapper_headers %}<option value="{{ h }}">{{ h }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <button type="submit">Preview Mapped Import</button>
+    <a class="btn btn-secondary" href="/expenses/import">Cancel</a>
+  </form>
+</div>
+{% endif %}
+
+<details id="upload-csv" class="section-card" open>
+  <summary><span>Upload Bank or Credit Card Statement (CSV / OFX / QFX)</span></summary>
+  <div class="section-body">
+    <form method="post" action="/expenses/import/preview" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <div class="form-grid">
+        <label>Statement Format
+          <select name="csv_format">
+            {% for val, lbl in format_choices %}
+            <option value="{{ val }}">{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Account Label Override (optional)
+          <input type="text" name="account_name_override" placeholder="e.g. SFCU Checking, Sapphire Reserve">
+        </label>
+        <label>Statement File — CSV, OFX, or QFX (max 5 MB)
+          <input type="file" name="csv_file" accept=".csv,.ofx,.qfx,text/csv" required>
+        </label>
+      </div>
+      <button type="submit">Preview Statement Import</button>
+    </form>
+    <p class="muted mt-06">
+      Re-uploading overlapping date ranges is safe: duplicate rows are skipped automatically while
+      identical same-day purchases (e.g. two identical coffee charges) are preserved.
+    </p>
+  </div>
+</details>
+
+{% set er = editing_rule %}
+<details id="auto-rules" class="section-card" open>
+  <summary>
+    <span>Auto-Categorization Rules</span>
+    <span class="badge badge-muted">{{ plural(rules | length, 'rule') }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="actions">
+      <form method="post" action="/expenses/rules/seed-starter" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <button type="submit" class="secondary small">Load Recommended Starter Rules</button>
+      </form>
+      <form method="post" action="/expenses/rules/rerun/preview" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <button type="submit" class="secondary small">Preview &amp; Re-run on Unreviewed</button>
+      </form>
+      <form method="post" action="/expenses/rules/rerun/preview" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="include_all_non_manual" value="true">
+        <button type="submit" class="secondary small">Preview &amp; Re-run on All Non-Manual</button>
+      </form>
+    </div>
+
+    <details class="section-card mb-1" {% if er %}open{% endif %}>
+      <summary><span>{% if er %}Edit Rule: {{ er.name }}{% else %}+ Add Custom Auto-Categorization Rule{% endif %}</span></summary>
+      <div class="section-body">
+    <form id="rule-editor-form" method="post" action="/expenses/rules/save" class="m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="rule_id" value="{{ er.id if er else '' }}">
+      <div class="form-grid">
+        <label>Rule Name
+          <input type="text" name="name" placeholder="e.g. PG&amp;E Utilities" value="{{ er.name if er else '' }}" required>
+        </label>
+        <label>Priority (lower runs first)
+          <input type="number" name="priority" min="1" max="9999" value="{{ er.priority if er else 100 }}" required>
+        </label>
+        <label>Match Mode
+          <select name="match_mode">
+            {% for mm in rule_match_modes %}
+            <option value="{{ mm.value }}" {% if er and er.match_mode == mm %}selected{% endif %}>{{ mm | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Match Pattern
+          <input type="text" name="pattern" placeholder="e.g. PG&amp;E or CHASE CREDIT CRD" value="{{ er.pattern if er else '' }}" required>
+        </label>
+        <label>Institution Filter (optional)
+          <input type="text" name="source_bank" placeholder="Any (or sfcu, chase, citi...)" value="{{ er.source_bank if er and er.source_bank else '' }}">
+        </label>
+        <label>Account Type Filter
+          <select name="account_kind">
+            <option value="">Any Account Type</option>
+            {% for ak in account_kinds %}
+            <option value="{{ ak.value }}" {% if er and er.account_kind == ak %}selected{% endif %}>{{ ak | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Direction
+          <select name="direction">
+            {% for d in rule_directions %}
+            <option value="{{ d.value }}" {% if er and er.direction == d %}selected{% endif %}>{{ d | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Min Amount USD (optional)
+          <input type="text" name="min_amount_usd" placeholder="e.g. 150.00 (same for exact)" value="{{ er.min_amount_usd if er and er.min_amount_usd is not none else '' }}">
+        </label>
+        <label>Max Amount USD (optional)
+          <input type="text" name="max_amount_usd" placeholder="e.g. 150.00" value="{{ er.max_amount_usd if er and er.max_amount_usd is not none else '' }}">
+        </label>
+        <label>Assign Category
+          <input type="text" name="expense_type" list="expense-type-list" placeholder="e.g. Utilities + Insurance" value="{{ er.expense_type if er and er.expense_type else '' }}">
+        </label>
+        <label>Assign Spend Bucket (Fixed / Flexible / Maybe / Excluded)
+          <select name="eligible_expense">
+            <option value="">— Auto from Category —</option>
+            {% for eo in eligibility_options %}
+            <option value="{{ eo.value }}" {% if er and er.eligible_expense == eo %}selected{% endif %}>{{ eo.value | bucket }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Assign Income Category (optional)
+          <input type="text" name="deposit_type" list="deposit-type-list" placeholder="e.g. Paycheck, Transfer" value="{{ er.deposit_type if er and er.deposit_type else '' }}">
+        </label>
+        <label>Include in Income (optional)
+          <select name="eligible_deposit">
+            <option value="">— Leave unchanged —</option>
+            {% for deo in deposit_eligibility_options %}
+            <option value="{{ deo.value }}" {% if er and er.eligible_deposit == deo %}selected{% endif %}>{{ deo.value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Set Clean Merchant Name (optional)
+          <input type="text" name="set_merchant" placeholder="e.g. Costco, Trader Joe's" value="{{ er.set_merchant if er and er.set_merchant else '' }}">
+        </label>
+        <label>Add #Tags (optional, comma-separated)
+          <input type="text" name="add_tags" placeholder="e.g. tax-deductible, reimbursable" value="{{ er.add_tags if er and er.add_tags else '' }}">
+        </label>
+        <label>Auto-Split Spec JSON (optional)
+          <input type="text" name="split_spec_json" placeholder='[{"category":"Groceries","pct":70},{"category":"Shopping","pct":30}]' value="{{ er.split_spec_json if er and er.split_spec_json else '' }}">
+        </label>
+      </div>
+      <div class="actions">
+        <label class="check-row">
+          <input type="checkbox" name="match_issuer_category" value="true" {% if er and er.match_issuer_category %}checked{% endif %}>
+          Match against credit-card Issuer Category instead of Description
+        </label>
+        <label class="check-row">
+          <input type="checkbox" name="is_cc_autopay_rule" value="true" {% if er and er.is_cc_autopay_rule %}checked{% endif %}>
+          Mark as Checking CC Autopay (Double-Count Guard)
+        </label>
+        <input type="hidden" name="enabled" value="{{ 'true' if (not er or er.enabled) else 'false' }}">
+      </div>
+      <div class="actions">
+        <button type="submit">{% if er %}Update Rule{% else %}Add Rule{% endif %}</button>
+        <button type="button" id="rule-preview-btn" class="secondary small">Preview Impacted Rows</button>
+        {% if er %}<a class="btn btn-secondary" href="/expenses/import">Cancel Edit</a>{% endif %}
+      </div>
+    </form>
+
+    <div class="rule-impact-box mt-06">
+      <h3>Impacted Existing Transactions Preview</h3>
+      <div id="rule-impact-preview">
+        {% if editing_rule_impact %}
+        <div class="actions mb-075">
+          <span class="badge badge-info">{{ editing_rule_impact.matched_count }} matched ({{ editing_rule_impact.matched_total_usd | money }})</span>
+          <span class="badge {% if editing_rule_impact.would_change_count > 0 %}badge-ok{% else %}badge-muted{% endif %}">{{ editing_rule_impact.would_change_count }} would update ({{ editing_rule_impact.would_change_total_usd | money }})</span>
+          {% if editing_rule_impact.shadowed_count > 0 %}
+          <span class="badge badge-warn">{{ editing_rule_impact.shadowed_count }} shadowed by higher priority</span>
+          {% endif %}
+          {% if editing_rule_impact.manual_protected_count > 0 %}
+          <span class="badge badge-muted">{{ editing_rule_impact.manual_protected_count }} manual (protected)</span>
+          {% endif %}
+          {% if editing_rule_impact.unchanged_count > 0 %}
+          <span class="badge badge-muted">{{ editing_rule_impact.unchanged_count }} already matching</span>
+          {% endif %}
+        </div>
+        {% if editing_rule_impact.rows %}
+        <div class="table-wrap">
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Account</th>
+                <th>Description</th>
+                <th class="num">Amount</th>
+                <th>Current Tag</th>
+                <th>New Tag</th>
+                <th>Impact</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in editing_rule_impact.rows %}
+              <tr>
+                <td>{{ r.tx_date }}</td>
+                <td class="muted">{{ r.account_name }}</td>
+                <td>{{ r.description }}</td>
+                <td class="num {% if r.is_deposit %}gain{% endif %}">{% if r.is_deposit %}+{% endif %}{{ r.amount_usd | money }}</td>
+                <td class="muted">
+                  {% if r.is_deposit %}
+                  {{ r.before_deposit_type or '(Untagged)' }} [{{ r.before_eligible_deposit or 'None' }}]
+                  {% else %}
+                  {{ r.before_expense_type or '(Uncategorized)' }} [{{ r.before_eligible_expense }}]
+                  {% endif %}
+                </td>
+                <td>
+                  {% if r.status == 'would_change' %}
+                  <strong>
+                    {% if r.is_deposit %}
+                    {{ r.after_deposit_type or '(Untagged)' }} [{{ r.after_eligible_deposit or 'None' }}]
+                    {% else %}
+                    {{ r.after_expense_type or '(Uncategorized)' }} [{{ r.after_eligible_expense }}]
+                    {% endif %}
+                  </strong>
+                  {% else %}—{% endif %}
+                </td>
+                <td>
+                  {% if r.status == 'would_change' %}
+                  <span class="badge badge-ok">Will Update</span>
+                  {% elif r.status == 'shadowed' %}
+                  <span class="badge badge-warn">Shadowed{% if r.shadowed_by_rule_name %} by {{ r.shadowed_by_rule_name }}{% endif %}</span>
+                  {% elif r.status == 'manual_protected' %}
+                  <span class="badge badge-info">Manual (Protected)</span>
+                  {% else %}
+                  <span class="badge badge-muted">Unchanged</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if editing_rule_impact.truncated %}
+        <p class="muted mt-035 m-0">Showing first {{ editing_rule_impact.rows | length }} of {{ editing_rule_impact.matched_count }} matched rows.</p>
+        {% endif %}
+        {% else %}
+        <p class="muted m-0">No existing transactions match this rule's pattern and scope.</p>
+        {% endif %}
+        {% else %}
+        <p class="muted m-0">Enter a Match Pattern above to preview which existing transactions this rule would impact.</p>
+        {% endif %}
+      </div>
+    </div>
+      </div>
+    </details>
+
+    <datalist id="expense-type-list">
+      {% for cat in expense_type_options %}<option value="{{ cat }}">{% endfor %}
+    </datalist>
+    <datalist id="deposit-type-list">
+      {% for cat in deposit_type_options %}<option value="{{ cat }}">{% endfor %}
+    </datalist>
+
+    {% if rules %}
+    <div class="table-wrap">
+      <table class="sortable">
+        <thead>
+          <tr>
+            <th class="num">Pri</th>
+            <th>Rule Name</th>
+            <th>Match</th>
+            <th>Scope</th>
+            <th>Expense Tag</th>
+            <th>Deposit Tag</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rules %}
+          <tr>
+            <td class="num">{{ r.priority }}</td>
+            <td>
+              <strong>{{ r.name }}</strong>
+              {% if r.is_cc_autopay_rule %}<span class="badge badge-info">CC Autopay</span>{% endif %}
+            </td>
+            <td>
+              <span class="badge badge-muted">{{ r.match_mode | label }}</span>
+              <code>{{ r.pattern }}</code>
+              {% if r.match_issuer_category %}<span class="muted">(issuer cat)</span>{% endif %}
+            </td>
+            <td class="muted">
+              {{ r.source_bank or 'Any bank' }} ·
+              {{ (r.account_kind | label) if r.account_kind else 'Any kind' }} ·
+              {{ r.direction | label }}
+              {% if r.min_amount_usd is not none and r.max_amount_usd is not none and r.min_amount_usd == r.max_amount_usd %}
+              · <span class="badge badge-info">= {{ r.min_amount_usd | money }}</span>
+              {% elif r.min_amount_usd is not none and r.max_amount_usd is not none %}
+              · <span class="badge badge-info">{{ r.min_amount_usd | money }}–{{ r.max_amount_usd | money }}</span>
+              {% elif r.min_amount_usd is not none %}
+              · <span class="badge badge-info">≥ {{ r.min_amount_usd | money }}</span>
+              {% elif r.max_amount_usd is not none %}
+              · <span class="badge badge-info">≤ {{ r.max_amount_usd | money }}</span>
+              {% endif %}
+            </td>
+            <td>
+              {{ r.expense_type or '—' }}
+              {% if r.eligible_expense %}
+              {{ elig_badge(r.eligible_expense) }}
+              {% endif %}
+            </td>
+            <td>
+              {{ r.deposit_type or '—' }}
+              {% if r.eligible_deposit and r.eligible_deposit.value %}
+              <span class="badge badge-muted">{{ r.eligible_deposit.value }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {% if r.enabled %}badge-ok{% else %}badge-muted{% endif %}">
+                {% if r.enabled %}Active{% else %}Paused{% endif %}
+              </span>
+            </td>
+            <td>
+              <a class="btn btn-secondary btn-small" href="/expenses/import?edit_rule={{ r.id }}">Edit</a>
+              <form method="post" action="/expenses/rules/{{ r.id }}/toggle" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="secondary small">{% if r.enabled %}Pause{% else %}Enable{% endif %}</button>
+              </form>
+              <form method="post" action="/expenses/rules/{{ r.id }}/delete" class="inline" data-confirm="Delete auto-categorization rule '{{ r.name }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted m-0">No categorization rules yet. Click <strong>Load Recommended Starter Rules</strong> above or add your first custom rule.</p>
+    {% endif %}
+  </div>
+</details>
+
+{% if coverage_rows %}
+<details id="coverage-matrix" class="section-card" open>
+  <summary>
+    <span>Statement Coverage &amp; Balance Reconciliation ({{ coverage_year }} — Jan to Dec)</span>
+    <span class="badge badge-info">{{ plural(coverage_rows | length, 'account') }}</span>
+  </summary>
+  <div class="section-body">
+    <p class="muted intro-lead">Green dot = at least one transaction imported for that month. Record monthly statement ending balances below to confirm 100% reconciliation.</p>
+    <div class="table-wrap mb-075">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>J</th><th>F</th><th>M</th><th>A</th><th>M</th><th>J</th><th>J</th><th>A</th><th>S</th><th>O</th><th>N</th><th>D</th>
+            <th class="num">Months</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cr in coverage_rows %}
+          <tr>
+            <td><strong>{{ cr.account_name }}</strong> <span class="muted">({{ cr.source_bank | label }})</span></td>
+            {% for present in cr.months %}
+            <td><span class="cov-dot {% if present %}is-present{% endif %}" title="{% if present %}Imported{% else %}Missing{% endif %}"></span></td>
+            {% endfor %}
+            <td class="num"><strong>{{ cr.count }}/12</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="mt-06">Statement Balance Reconciliation</h3>
+    {% if reconciliations %}
+    <div class="table-wrap mb-075">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>Account</th>
+            <th class="num">Statement Ending Balance</th>
+            <th>Notes</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in reconciliations %}
+          <tr>
+            <td><strong>{{ rec.tax_year }}-{{ '%02d' | format(rec.month) }}</strong></td>
+            <td>{{ rec.account_name }} <span class="muted">({{ rec.source_bank | label }})</span></td>
+            <td class="num"><strong>{{ rec.statement_ending_balance_usd | money }}</strong></td>
+            <td class="muted">{{ rec.notes or '—' }}</td>
+            <td>
+              <form method="post" action="/expenses/reconciliations/{{ rec.id }}/delete" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="secondary small">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    <form method="post" action="/expenses/reconciliations/save" class="row m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="tax_year" value="{{ coverage_year }}">
+      <label>Account
+        <select name="account_key" required>
+          {% for cr in coverage_rows %}
+          <option value="{{ cr.source_bank }}|{{ cr.account_name }}">{{ cr.account_name }} ({{ cr.source_bank | label }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Month
+        <select name="month" required>
+          {% for m in range(1, 13) %}
+          <option value="{{ m }}">{{ '%02d' | format(m) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Ending Balance (USD)
+        <input type="text" name="statement_ending_balance_usd" placeholder="e.g. 4250.00" required>
+      </label>
+      <label>Notes
+        <input type="text" name="notes" placeholder="Optional note">
+      </label>
+      <button type="submit" class="small">Save Reconciled Balance</button>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+{% if stats.batches %}
+<details id="imported-batches" class="section-card" open>
+  <summary>
+    <span>Imported Data Summary (By Year &amp; Account)</span>
+    <span class="badge badge-ok">{{ plural(stats.total_count, 'row') }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table class="sortable">
+        <thead>
+          <tr>
+            <th>Year</th>
+            <th>Institution</th>
+            <th>Account</th>
+            <th>Kind</th>
+            <th>Date Range</th>
+            <th class="num">Rows</th>
+            <th class="num">Unreviewed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in stats.batches %}
+          <tr>
+            <td><strong>{{ b.tax_year }}</strong></td>
+            <td>{{ b.source_bank | label }}</td>
+            <td>{{ b.account_name }}</td>
+            <td><span class="badge badge-muted">{{ b.account_kind | label }}</span></td>
+            <td class="muted">{{ b.min_date }} → {{ b.max_date }}</td>
+            <td class="num">{{ b.tx_count }}</td>
+            <td class="num">
+              {% if b.unreviewed_count > 0 %}
+              <a href="/expenses/transactions?year={{ b.tax_year }}&amp;bank={{ b.source_bank | urlencode }}&amp;eligible=Unreviewed">{{ b.unreviewed_count }}</a>
+              {% else %}
+              0
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+
+{% if recent_backups %}
+<details id="auto-backups" class="section-card">
+  <summary>
+    <span>Automatic Pre-Change Backups</span>
+    <span class="badge badge-info">{{ plural(recent_backups | length, 'backup') }}</span>
+  </summary>
+  <div class="section-body">
+    <p class="muted intro-lead">
+      A consistent SQLite backup is saved automatically before any bulk rule re-run.
+      Restoring a backup also saves a safety snapshot of the current database first.
+    </p>
+    <div class="table-wrap">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Backup File</th>
+            <th>Created (UTC)</th>
+            <th class="num">Size</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for bk in recent_backups %}
+          <tr>
+            <td><code>{{ bk.filename }}</code></td>
+            <td class="muted">{{ bk.created_utc }}</td>
+            <td class="num muted">{{ bk.size_kb }} KB</td>
+            <td>
+              <form method="post" action="/expenses/backups/restore" class="inline" data-confirm="Restore database from '{{ bk.filename }}'? A safety backup of the current database will be taken first.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <input type="hidden" name="backup_filename" value="{{ bk.filename }}">
+                <button type="submit" class="secondary small">Restore</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+{% endblock %}

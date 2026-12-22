@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}Setup: Accounts &amp; Balances — Centsibility{% endblock %}
+{% block content %}
+<h1>Set Up — Accounts &amp; Balances</h1>
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Total Starting Portfolio</div>
+    <div class="stat">{{ total_portfolio | money }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Active Accounts</div>
+    <div class="stat">{{ accounts | length }}{% if closed_accounts %} <span class="muted stat-sub">(+{{ closed_accounts | length }} closed)</span>{% endif %}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Sync Freshness</div>
+    {% if stale_accounts or lagging_accounts %}
+    <div class="stat loss">{{ (stale_accounts | length) if stale_accounts else (lagging_accounts | length) }} need review</div>
+    {% else %}
+    <div class="stat gain">Up to date</div>
+    {% endif %}
+  </div>
+</div>
+
+{% if stale_accounts or lagging_accounts %}
+<div class="banner banner-warn">
+  <div class="dc-banner-row">
+    <div>
+      {% if stale_accounts %}
+      <strong>{{ plural(stale_accounts | length, 'account') }} not synced in 3+ months:</strong>
+      {% for sa in stale_accounts %}{{ sa.name }} ({{ sync_info[sa.id].age_label }}){% if not loop.last %}, {% endif %}{% endfor %}.
+      {% endif %}
+      {% if lagging_accounts %}
+      <strong>{{ plural(lagging_accounts | length, 'account') }} behind your latest sync:</strong>
+      {% for la in lagging_accounts %}{{ la.name }} ({{ sync_info[la.id].lag_label }}){% if not loop.last %}, {% endif %}{% endfor %}.
+      {% endif %}
+      <span class="muted">Update balances, confirm static accounts as Up-to-Date, or mark rolled-over/closed accounts as Closed.</span>
+    </div>
+    <a class="btn btn-secondary btn-small" href="/portfolio">Refresh Prices →</a>
+  </div>
+</div>
+{% endif %}
+
+{% if accounts %}
+<div id="accounts-list" class="table-wrap mb-125">
+  <table class="sortable compact-table">
+    <thead>
+      <tr>
+        <th>Account</th>
+        <th>Tax Bucket</th>
+        <th class="num">Effective Balance</th>
+        <th>Allocation</th>
+        <th>Last Synced</th>
+        <th>Bucket Notes</th>
+        <th data-nosort="true">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in accounts %}
+      {% set si = sync_info[a.id] %}
+      <tr>
+        <td>
+          <div><strong>{{ a.name }}</strong></div>
+          <div class="muted row-note">{{ a.owner_id }}</div>
+        </td>
+        <td><span class="badge badge-muted">{{ a.tax_bucket | label }}</span></td>
+        <td class="num" data-sort="{{ effective_balances[a.id] }}">
+          <div><strong>{{ effective_balances[a.id] | money }}</strong></div>
+          {% if a.id in lots_value_by_account %}
+          <span class="badge badge-ok">from lots</span>
+          {% elif a.id in positions_value_by_account %}
+          <span class="badge badge-ok">from holdings</span>
+          {% endif %}
+        </td>
+        <td>
+          {% for k, w in a.asset_class_weights.items() %}
+          {{ k | label }} {{ w | pct_input }}%{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </td>
+        <td data-sort="{{ si.date_str }}">
+          <div>{{ si.date_str }}</div>
+          <div class="row-note">
+            {% if si.is_stale %}
+            <span class="badge badge-err">Stale · {{ si.age_label }}</span>
+            {% elif si.is_lagging %}
+            <span class="badge badge-warn">{{ si.lag_label }}</span>
+            {% else %}
+            <span class="muted">{{ si.age_label }} · {{ si.source }}</span>
+            {% endif %}
+          </div>
+        </td>
+        <td class="muted">
+          {% if a.tax_bucket.value == 'cash_treasury' %}CA Exempt {{ a.ca_treasury_exempt_pct | pct_input }}%
+          {% elif a.tax_bucket.value == 'taxable_brokerage' %}
+            {{ a.lot_selection_strategy | label }} · Div {{ effective_div_yields[a.id] | pct }}
+            {% if a.id in lots_div_yield_by_account %}<span class="badge badge-ok">from lots</span>{% endif %}
+          {% elif a.tax_bucket.value in ['roth_ira', 'roth_401k'] %}Contrib {{ a.original_contributions_usd | money }} · {{ plural(a.conversion_cohorts|length, 'cohort') }}
+          {% elif a.tax_bucket.value in ['traditional_401k', 'traditional_403b'] %}{% if a.rule_of_55_eligible %}Rule of 55{% else %}Standard {{ a.tax_bucket | label }}{% endif %}
+          {% elif a.tax_bucket.value == 'hsa' %}CA Basis {{ a.ca_hsa_cost_basis_usd | money }} · Receipts {{ a.unreimbursed_medical_receipts_usd | money }}
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          <div class="trip-actions-wrap">
+            {% if si.is_stale or si.is_lagging %}
+            <form method="post" action="/setup/accounts/{{ a.id }}/touch" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+              <button type="submit" class="secondary small" title="Confirm balance is still accurate as of today">Up-to-Date</button>
+            </form>
+            {% endif %}
+            <a class="btn btn-secondary btn-small" href="/setup/accounts?edit={{ a.id }}">Edit</a>
+            <form method="post" action="/setup/accounts/{{ a.id }}/close" class="inline" data-confirm="Mark '{{ a.name }}' as closed? It will be excluded from your active portfolio and sync alerts (you can reopen it anytime).">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+              <button type="submit" class="secondary small">Close</button>
+            </form>
+            <form method="post" action="/setup/accounts/{{ a.id }}/delete" class="inline" data-confirm="Delete account '{{ a.name }}' and any associated lots, holdings, or Roth cohorts?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+              <button type="submit" class="danger small">Delete</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% set ea = editing %}
+<details id="account-form" class="section-card" open>
+  <summary>
+    <span>{% if ea %}Edit Account: {{ ea.name }}{% else %}Add Account &amp; Balance{% endif %}</span>
+    <span class="muted">Allocation weights must sum to 100%</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/setup/accounts/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="account_id" value="{{ ea.id if ea else '' }}">
+      <div class="form-grid">
+        <label>Account Name <input type="text" name="name" placeholder="e.g. Joint Taxable Vanguard" value="{{ ea.name if ea else '' }}" required></label>
+        <label>Owner
+          <select name="owner_id">
+            {% for mid in member_ids %}
+            <option value="{{ mid }}" {% if ea and ea.owner_id == mid %}selected{% endif %}>{{ mid }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Tax Bucket
+          <select name="tax_bucket" data-bucket-selector="1" {% if not ea %}data-bucket-defaults="1"{% endif %}>
+            {% for tb in tax_buckets %}
+            <option value="{{ tb.value }}" {% if ea and ea.tax_bucket == tb %}selected{% elif not ea and tb.value == 'taxable_brokerage' %}selected{% endif %}>{{ tb | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Current Balance (USD) <input type="text" name="balance_usd" placeholder="e.g. 250000" value="{{ ea.balance_usd if ea else '' }}" required></label>
+      </div>
+
+      <p><strong>Asset Allocation Weights (%) — must sum to 100</strong></p>
+      <div class="form-grid">
+        <label>US Equity (%) <input type="text" name="w_us_equity_pct" value="{{ ea.asset_class_weights.get('us_equity') | pct_input if ea and ea.asset_class_weights.get('us_equity') else ('100' if not ea else '0') }}"></label>
+        <label>Intl Equity (%) <input type="text" name="w_intl_equity_pct" value="{{ ea.asset_class_weights.get('intl_equity') | pct_input if ea and ea.asset_class_weights.get('intl_equity') else '0' }}"></label>
+        <label>Bonds (%) <input type="text" name="w_bonds_pct" value="{{ ea.asset_class_weights.get('bonds') | pct_input if ea and ea.asset_class_weights.get('bonds') else '0' }}"></label>
+        <label>Cash / Treasury (%) <input type="text" name="w_cash_pct" value="{{ ea.asset_class_weights.get('cash_treasury') | pct_input if ea and ea.asset_class_weights.get('cash_treasury') else '0' }}"></label>
+      </div>
+
+      <p><strong>Bucket-Specific Tax Settings</strong></p>
+      <div class="form-grid">
+        <label data-bucket-field="cash_treasury">State Treasury Exempt (%) <input type="text" name="ca_treasury_exempt_pct" placeholder="e.g. 98 for T-Bills/SGOV" value="{{ ea.ca_treasury_exempt_pct | pct_input if ea else '0' }}"></label>
+        <label data-bucket-field="taxable_brokerage">Taxable Lot Strategy
+          <select name="lot_selection_strategy">
+            {% for ls in lot_strategies %}
+            <option value="{{ ls.value }}" {% if ea and ea.lot_selection_strategy == ls %}selected{% endif %}>{{ ls | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label data-bucket-field="taxable_brokerage">Dividend Yield (% — auto-pulled from lots on Refresh) <input type="text" name="dividend_yield_pct" placeholder="auto from lots (optional)" value="{{ ea.dividend_yield | pct_input if ea else '0' }}"></label>
+        <label data-bucket-field="taxable_brokerage">Qualified Dividend Ratio (%) <input type="text" name="qualified_dividend_ratio_pct" value="{{ ea.qualified_dividend_ratio | pct_input if ea else '85' }}"></label>
+        <label data-bucket-field="roth_ira roth_401k">Roth Original Contributions (USD) <input type="text" name="original_contributions_usd" value="{{ ea.original_contributions_usd if ea else '0' }}"></label>
+        <label data-bucket-field="hsa">Non-Conforming State HSA Basis (USD — CA/NJ) <input type="text" name="ca_hsa_cost_basis_usd" value="{{ ea.ca_hsa_cost_basis_usd if ea else '0' }}"></label>
+        <label data-bucket-field="hsa">HSA Annual Turnover Gain (%) <input type="text" name="annual_turnover_gain_pct" value="{{ ea.annual_turnover_gain_rate | pct_input if ea else '0' }}"></label>
+        <label data-bucket-field="hsa">HSA Unreimbursed Receipts (USD) <input type="text" name="unreimbursed_medical_receipts_usd" value="{{ ea.unreimbursed_medical_receipts_usd if ea else '0' }}"></label>
+        <label data-bucket-field="traditional_401k traditional_403b" class="check-row"><input type="checkbox" name="rule_of_55_eligible" value="true" {% if ea and ea.rule_of_55_eligible %}checked{% endif %}> 401(k) Rule of 55 Eligible</label>
+      </div>
+
+      <button type="submit">{% if ea %}Update Account{% else %}Add Account{% endif %}</button>
+      {% if ea %}<a class="btn btn-secondary" href="/setup/accounts">Cancel Edit</a>{% endif %}
+    </form>
+  </div>
+</details>
+
+{% set roth_accounts = accounts | selectattr('tax_bucket.value', 'in', ['roth_ira', 'roth_401k']) | list %}
+{% if roth_accounts %}
+<details id="roth-cohorts" class="section-card">
+  <summary>
+    <span>5-Year Roth Conversion Cohorts (Pre-59.5 Penalty-Free Tracking)</span>
+    <span class="muted">{{ plural(roth_accounts|length, 'Roth account') }}</span>
+  </summary>
+  <div class="section-body">
+    {% for ra in roth_accounts %}
+    <div class="card mb-09">
+      <strong>{{ ra.name }}</strong>
+      {% if ra.conversion_cohorts %}
+      <table class="my-06">
+        <thead><tr><th>Tax Year</th><th class="num">Taxable Converted</th><th class="num">Nontaxable Converted</th><th></th></tr></thead>
+        <tbody>
+          {% for c in ra.conversion_cohorts %}
+          <tr>
+            <td>{{ c.tax_year }}</td>
+            <td class="num">{{ c.taxable_converted_usd | money }}</td>
+            <td class="num">{{ c.nontaxable_converted_usd | money }}</td>
+            <td>
+              <form method="post" action="/setup/accounts/{{ ra.id }}/cohorts/{{ loop.index0 }}/delete" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <form method="post" action="/setup/accounts/{{ ra.id }}/cohorts/add" class="row m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <label>Tax Year <input type="number" name="tax_year" min="1998" max="2100" placeholder="2024" required></label>
+        <label>Taxable Converted (USD) <input type="text" name="taxable_converted_usd" placeholder="30000" required></label>
+        <label>Nontaxable Converted (USD) <input type="text" name="nontaxable_converted_usd" value="0"></label>
+        <button type="submit" class="small">Add Cohort</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+{% if closed_accounts %}
+<details id="closed-accounts" class="section-card">
+  <summary>
+    <span>Closed Accounts</span>
+    <span class="badge badge-muted">{{ plural(closed_accounts | length, 'account') }} · excluded from portfolio</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>Tax Bucket</th>
+            <th class="num">Last Recorded Balance</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ca in closed_accounts %}
+          <tr>
+            <td><strong>{{ ca.name }}</strong> <span class="muted">({{ ca.owner_id }})</span></td>
+            <td><span class="badge badge-muted">{{ ca.tax_bucket | label }}</span></td>
+            <td class="num muted">{{ effective_balances[ca.id] | money }}</td>
+            <td class="num">
+              <form method="post" action="/setup/accounts/{{ ca.id }}/reopen" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="secondary small">Reopen</button>
+              </form>
+              <form method="post" action="/setup/accounts/{{ ca.id }}/delete" class="inline" data-confirm="Permanently delete closed account '{{ ca.name }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+{% endblock %}

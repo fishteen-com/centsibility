@@ -1,0 +1,456 @@
+{% extends "base.html" %}
+{% block title %}Setup: Retirement Budget — Centsibility{% endblock %}
+{% block content %}
+<h1>Setup — Retirement Budget</h1>
+
+{% if housing.has_any_housing %}
+<div class="banner">
+  <strong>No double-counting:</strong> Primary residence (mortgage P&amp;I, property tax,
+  home insurance, maintenance), HELOC debt service, and rental property cash flows are automatically
+  modeled from <a href="/setup/real-estate">Set Up → Real Estate</a> and summarized below. Enter
+  only <strong>non-housing</strong> living expenses in the forms below.
+</div>
+{% endif %}
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Est. Total Monthly Spend</div>
+    <div class="stat">{{ total_monthly_spend_usd | money }}</div>
+    <div class="muted">{{ total_annual_spend_usd | money }}/yr (Non-Housing + Housing)</div>
+  </div>
+  <div class="card">
+    <div class="muted">Est. Monthly Non-Housing</div>
+    <div class="stat">{{ spending.total_monthly_usd | money }}</div>
+    <div class="muted">{{ spending.mode.value | capitalize }} mode · {{ non_housing_annual_usd | money }}/yr</div>
+  </div>
+  <div class="card">
+    <div class="muted">Modeled Monthly Housing</div>
+    <div class="stat">{{ housing.net_housing_monthly_usd | money }}</div>
+    <div class="muted">
+      {% if housing.has_any_housing %}
+      {{ housing.net_housing_annual_usd | money }}/yr net outflow
+      {% if housing.rentals and housing.rental_net_cash_flow_monthly_usd > 0 %}
+      · Rental {{ housing.rental_net_cash_flow_monthly_usd | money(signed=True) }}/mo
+      {% endif %}
+      {% else %}
+      No real estate configured
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted">Annual Non-Housing Split</div>
+    <div class="stat">{{ spending_profile.essential_ongoing_usd | money }}</div>
+    <div class="muted">Essential ongoing · Discretionary {{ spending_profile.discretionary_ongoing_usd | money }}/yr</div>
+  </div>
+</div>
+
+<details id="modeled-housing" class="section-card" {% if housing.has_any_housing %}open{% endif %}>
+  <summary>
+    <span>Modeled Monthly Housing Spend (Primary, HELOC &amp; Rental Properties)</span>
+    <span class="badge {% if housing.has_any_housing %}badge-ok{% endif %}">
+      {% if housing.has_any_housing %}{{ housing.net_housing_monthly_usd | money }}/mo{% else %}Not configured{% endif %}
+    </span>
+  </summary>
+  <div class="section-body">
+    <div class="grid">
+      <div class="card">
+        <div class="muted">Primary Residence (CA)</div>
+        <div class="stat">{{ housing.primary_monthly_usd | money }}</div>
+        {% if housing.primary.enabled %}
+        <div class="muted">
+          P&amp;I {{ housing.primary.mortgage_pi_monthly_usd | money }} ·
+          Tax {{ housing.primary.property_tax_monthly_usd | money }} ·
+          Ins/Maint {{ (housing.primary.insurance_monthly_usd + housing.primary.maintenance_monthly_usd) | money }}
+        </div>
+        {% if housing.primary.is_arm and housing.primary.arm_reset_date and housing.primary.arm_est_post_reset_pi_monthly_usd is not none %}
+        <div class="mt-03">
+          <span class="badge">ARM resets {{ housing.primary.arm_reset_date }} ({{ housing.primary.arm_post_reset_rate_annual | pct }} → est. {{ housing.primary.arm_est_post_reset_pi_monthly_usd | money }}/mo)</span>
+        </div>
+        {% endif %}
+        <div class="muted mt-035"><a href="/setup/real-estate#home">Edit Primary Residence</a></div>
+        {% else %}
+        <div class="muted">Not configured · <a href="/setup/real-estate#home">Configure</a></div>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <div class="muted">HELOC (Primary Residence)</div>
+        <div class="stat">{{ housing.heloc_monthly_usd | money }}</div>
+        {% if housing.heloc.enabled and housing.heloc.current_balance_usd > 0 %}
+        <div class="muted">
+          Int {{ housing.heloc.monthly_interest_usd | money }} ·
+          Prin {{ housing.heloc.monthly_principal_usd | money }}
+          ({{ housing.heloc.interest_rate_annual | pct }} on {{ housing.heloc.current_balance_usd | money }})
+        </div>
+        <div class="muted mt-035"><a href="/setup/real-estate#heloc">Edit HELOC</a></div>
+        {% elif housing.heloc.enabled %}
+        <div class="muted">Undrawn ($0 balance of {{ housing.heloc.credit_limit_usd | money }} limit)</div>
+        <div class="muted mt-035"><a href="/setup/real-estate#heloc">Edit HELOC</a></div>
+        {% else %}
+        <div class="muted">Not configured · <a href="/setup/real-estate#heloc">Configure</a></div>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <div class="muted">Rental Properties ({{ housing.rentals | length }})</div>
+        {% if housing.rentals %}
+          {% if housing.rental_net_cash_flow_monthly_usd < 0 %}
+          <div class="stat loss">{{ housing.rental_net_out_of_pocket_monthly_usd | money }}</div>
+          <div class="muted">
+            Net out-of-pocket · Gross {{ housing.rental_gross_outflow_monthly_usd | money }} − Rent {{ housing.rental_effective_rent_monthly_usd | money }}
+          </div>
+          {% else %}
+          <div class="stat gain">{{ housing.rental_net_cash_flow_monthly_usd | money(signed=True) }}</div>
+          <div class="muted">
+            Net cash inflow ($0 out-of-pocket) · Gross {{ housing.rental_gross_outflow_monthly_usd | money }} vs Rent {{ housing.rental_effective_rent_monthly_usd | money }}
+          </div>
+          {% endif %}
+        <div class="muted mt-035"><a href="/setup/real-estate#rentals">Edit Rentals</a></div>
+        {% else %}
+        <div class="stat">$0.00</div>
+        <div class="muted">Not configured · <a href="/setup/real-estate#rentals">Configure</a></div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if housing.has_any_housing %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Bucket</th>
+            <th>Component</th>
+            <th>Assumptions / Notes</th>
+            <th class="num">Monthly USD</th>
+            <th class="num">Annual USD</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if housing.primary.enabled %}
+          <tr>
+            <td><strong>Primary Residence</strong></td>
+            <td>Mortgage P&amp;I</td>
+            <td class="muted">
+              {% if housing.primary.mortgage_balance_usd > 0 %}
+              Balance {{ housing.primary.mortgage_balance_usd | money }}{% if housing.primary.mortgage_payoff_date %} · payoff {{ housing.primary.mortgage_payoff_date }}{% endif %}{% if housing.primary.is_arm and housing.primary.arm_reset_date %} · ARM resets {{ housing.primary.arm_reset_date }} ({{ housing.primary.arm_post_reset_rate_annual | pct }} → est. {{ housing.primary.arm_est_post_reset_pi_monthly_usd | money }}/mo){% endif %}
+              {% else %}
+              Paid off ($0 balance)
+              {% endif %}
+            </td>
+            <td class="num">{{ housing.primary.mortgage_pi_monthly_usd | money }}</td>
+            <td class="num">{{ housing.primary.mortgage_pi_annual_usd | money }}</td>
+          </tr>
+          <tr>
+            <td>Primary Residence</td>
+            <td>Property Tax</td>
+            <td class="muted">Ad valorem + parcel assessments</td>
+            <td class="num">{{ housing.primary.property_tax_monthly_usd | money }}</td>
+            <td class="num">{{ housing.primary.property_tax_annual_usd | money }}</td>
+          </tr>
+          <tr>
+            <td>Primary Residence</td>
+            <td>Home Insurance</td>
+            <td class="muted">Annual policy / 12</td>
+            <td class="num">{{ housing.primary.insurance_monthly_usd | money }}</td>
+            <td class="num">{{ housing.primary.insurance_annual_usd | money }}</td>
+          </tr>
+          <tr>
+            <td>Primary Residence</td>
+            <td>Home Maintenance</td>
+            <td class="muted">Annual maintenance budget / 12</td>
+            <td class="num">{{ housing.primary.maintenance_monthly_usd | money }}</td>
+            <td class="num">{{ housing.primary.maintenance_annual_usd | money }}</td>
+          </tr>
+          <tr class="row-muted-bg">
+            <td colspan="3"><strong>Primary Residence Subtotal</strong></td>
+            <td class="num"><strong>{{ housing.primary_monthly_usd | money }}</strong></td>
+            <td class="num"><strong>{{ housing.primary_annual_usd | money }}</strong></td>
+          </tr>
+          {% endif %}
+
+          {% if housing.heloc.enabled %}
+          <tr>
+            <td><strong>HELOC</strong></td>
+            <td>Interest</td>
+            <td class="muted">{{ housing.heloc.interest_rate_annual | pct }} APR on {{ housing.heloc.current_balance_usd | money }} balance</td>
+            <td class="num">{{ housing.heloc.monthly_interest_usd | money }}</td>
+            <td class="num">{{ (housing.heloc.monthly_interest_usd * 12) | money }}</td>
+          </tr>
+          <tr>
+            <td>HELOC</td>
+            <td>Principal Paydown</td>
+            <td class="muted">
+              Limit {{ housing.heloc.credit_limit_usd | money }}
+              {% if housing.heloc.interest_only_until_date %} · IO until {{ housing.heloc.interest_only_until_date }}{% endif %}
+              {% if housing.heloc.payoff_date %} · payoff {{ housing.heloc.payoff_date }}{% endif %}
+            </td>
+            <td class="num">{{ housing.heloc.monthly_principal_usd | money }}</td>
+            <td class="num">{{ (housing.heloc.monthly_principal_usd * 12) | money }}</td>
+          </tr>
+          <tr class="row-muted-bg">
+            <td colspan="3"><strong>HELOC Subtotal</strong></td>
+            <td class="num"><strong>{{ housing.heloc_monthly_usd | money }}</strong></td>
+            <td class="num"><strong>{{ housing.heloc_annual_usd | money }}</strong></td>
+          </tr>
+          {% endif %}
+
+          {% for r in housing.rentals %}
+          <tr>
+            <td><strong>Rental: {{ r.name }}</strong></td>
+            <td>Mortgage P&amp;I</td>
+            <td class="muted">{{ r.country_code }} / {{ r.native_currency }} @ {{ r.spot_fx_usd_per_native }} USD/{{ r.native_currency }}</td>
+            <td class="num">{{ r.mortgage_pi_monthly_usd | money }}</td>
+            <td class="num">{{ r.mortgage_pi_annual_usd | money }}</td>
+          </tr>
+          <tr>
+            <td>Rental: {{ r.name }}</td>
+            <td>Operating Expenses</td>
+            <td class="muted">Annual OpEx at spot FX</td>
+            <td class="num">{{ r.opex_monthly_usd | money }}</td>
+            <td class="num">{{ r.opex_annual_usd | money }}</td>
+          </tr>
+          <tr>
+            <td>Rental: {{ r.name }}</td>
+            <td>Est. Foreign Income Tax</td>
+            <td class="muted">Effective local tax on net rental income</td>
+            <td class="num">{{ r.foreign_tax_monthly_usd | money }}</td>
+            <td class="num">{{ r.foreign_tax_annual_usd | money }}</td>
+          </tr>
+          <tr>
+            <td>Rental: {{ r.name }}</td>
+            <td>Less: Effective Rental Income</td>
+            <td class="muted">Gross rent net of vacancy</td>
+            <td class="num gain">{{ (-r.effective_rent_monthly_usd) | money(signed=True) }}</td>
+            <td class="num gain">{{ (-r.effective_rent_annual_usd) | money(signed=True) }}</td>
+          </tr>
+          <tr class="row-muted-bg">
+            <td colspan="3">
+              <strong>Rental: {{ r.name }} Net Cash Flow</strong>
+              <span class="muted">
+                (Gross outflow {{ r.gross_outflow_monthly_usd | money }}/mo{% if r.net_out_of_pocket_monthly_usd > 0 %} · Out-of-pocket {{ r.net_out_of_pocket_monthly_usd | money }}/mo{% else %} · Self-funding{% endif %})
+              </span>
+            </td>
+            <td class="num {% if r.net_cash_flow_monthly_usd >= 0 %}gain{% else %}loss{% endif %}">
+              <strong>{{ r.net_cash_flow_monthly_usd | money(signed=True) }}</strong>
+            </td>
+            <td class="num {% if r.net_cash_flow_annual_usd >= 0 %}gain{% else %}loss{% endif %}">
+              <strong>{{ r.net_cash_flow_annual_usd | money(signed=True) }}</strong>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          {% if housing.rentals %}
+          <tr>
+            <th colspan="3" class="muted">Gross All-Property Outflows (Primary + HELOC + Rental Gross Expenses)</th>
+            <th class="num muted">{{ housing.gross_housing_outflow_monthly_usd | money }}</th>
+            <th class="num muted">{{ housing.gross_housing_outflow_annual_usd | money }}</th>
+          </tr>
+          {% endif %}
+          <tr>
+            <th colspan="3">
+              Total Modeled Housing Spend (Primary + HELOC{% if housing.rentals %} + Rental Net Out-of-Pocket{% endif %})
+            </th>
+            <th class="num">{{ housing.net_housing_monthly_usd | money }}</th>
+            <th class="num">{{ housing.net_housing_annual_usd | money }}</th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted m-0">
+      Add your primary residence, HELOC, or rental properties under
+      <a href="/setup/real-estate">Set Up → Real Estate</a> to include modeled housing spend automatically.
+    </p>
+    {% endif %}
+  </div>
+</details>
+
+<div class="actions">
+  <form method="post" action="/setup/spending/mode" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="mode" value="estimator">
+    <button type="submit" class="{% if spending.mode.value != 'estimator' %}secondary{% endif %}">Use Quick Monthly Estimator</button>
+  </form>
+  <form method="post" action="/setup/spending/mode" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="mode" value="itemized">
+    <button type="submit" class="{% if spending.mode.value != 'itemized' %}secondary{% endif %}">Use Itemized Categories ({{ spending.items|length }})</button>
+  </form>
+</div>
+
+{% if tracker_seed %}
+<div class="card mb-1 card-accent">
+  <div class="dc-banner-row mb-075">
+    <div>
+      <strong>Pre-Fill from Spending Analyzer ({{ tracker_seed.selected_year }} Actuals)</strong>
+      {% if tracker_seed.is_partial_year %}
+      <span class="badge badge-info">{{ tracker_seed.months_covered }}/12 mo avg</span>
+      {% else %}
+      <span class="badge badge-ok">Full Year (12 mo)</span>
+      {% endif %}
+      {% if tracker_seed.unreviewed_count > 0 %}
+      <span class="badge badge-warn">{{ plural(tracker_seed.unreviewed_count, 'unreviewed row') }}</span>
+      {% endif %}
+      <div class="muted mt-03">
+        Suggested monthly baseline:
+        <strong>Essential {{ tracker_seed.monthly_essential_usd | money }}/mo</strong> ·
+        <strong>Discretionary {{ tracker_seed.monthly_discretionary_usd | money }}/mo</strong>
+        {% if tracker_seed.monthly_maybe_usd > 0 %}
+        (+ Maybe {{ tracker_seed.monthly_maybe_usd | money }}/mo)
+        {% endif %}
+        {% if tracker_seed.excluded_housing_monthly_usd > 0 %}
+        · Auto-excluded {{ tracker_seed.excluded_housing_monthly_usd | money }}/mo housing (modeled via Real Estate)
+        {% endif %}
+      </div>
+    </div>
+    <form method="get" action="/setup/spending" class="inline" data-auto-submit="select">
+      <select name="seed_year" aria-label="Spending Analyzer year">
+        {% for yr in tracker_seed.years %}
+        <option value="{{ yr }}" {% if yr == tracker_seed.selected_year %}selected{% endif %}>{{ yr }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="secondary small js-auto-hide">Preview Year</button>
+    </form>
+  </div>
+  <form method="post" action="/setup/spending/seed-from-tracker" class="row m-0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="seed_year" value="{{ tracker_seed.selected_year }}">
+    <label class="check-row">
+      <input type="checkbox" name="exclude_housing" value="true" {% if tracker_seed.exclude_housing %}checked{% endif %}>
+      Exclude housing categories (prevent double-counting Real Estate)
+    </label>
+    <label class="check-row">
+      <input type="checkbox" name="include_maybe" value="true">
+      Include "Maybe" spend in Discretionary
+    </label>
+    <button type="submit" class="small">Use {{ tracker_seed.selected_year }} Actuals as Starting Estimate</button>
+    <a class="btn btn-secondary btn-small" href="/expenses/summary?year={{ tracker_seed.selected_year }}">Inspect {{ tracker_seed.selected_year }} Summary →</a>
+  </form>
+</div>
+{% endif %}
+
+<details id="spending-estimator" class="section-card" {% if spending.mode.value == 'estimator' %}open{% endif %}>
+  <summary>
+    <span>Quick Monthly Expense Estimator (Non-Housing)</span>
+    <span class="badge {% if spending.mode.value == 'estimator' %}badge-ok{% endif %}">{% if spending.mode.value == 'estimator' %}Active{% else %}Inactive{% endif %}</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/setup/spending/estimator">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <p class="muted">Enter estimated monthly USD amounts. Multiplied by 12 automatically for annual projections.</p>
+      <div class="form-grid">
+        <label>Essential Ongoing (USD / month)<br><span class="muted">Groceries, utilities, internet, auto, etc.</span>
+          <input type="text" name="monthly_essential_usd" placeholder="e.g. 3500" value="{{ spending.monthly_essential_usd if spending.monthly_essential_usd else '' }}">
+        </label>
+        <label>Healthcare / Out-of-Pocket (USD / month)<br><span class="muted">Optional separate line (non-ACA OOP)</span>
+          <input type="text" name="monthly_healthcare_usd" placeholder="e.g. 400" value="{{ spending.monthly_healthcare_usd if spending.monthly_healthcare_usd else '' }}">
+        </label>
+        <label>Discretionary Ongoing (USD / month)<br><span class="muted">Travel, dining, hobbies, shopping</span>
+          <input type="text" name="monthly_discretionary_usd" placeholder="e.g. 2000" value="{{ spending.monthly_discretionary_usd if spending.monthly_discretionary_usd else '' }}">
+        </label>
+        <label>Ends at Retirement (USD / month)<br><span class="muted">Commute, work expenses</span>
+          <input type="text" name="monthly_ends_at_retirement_usd" placeholder="e.g. 300" value="{{ spending.monthly_ends_at_retirement_usd if spending.monthly_ends_at_retirement_usd else '' }}">
+        </label>
+      </div>
+      <button type="submit">Save Monthly Estimate</button>
+    </form>
+
+    <hr class="hr-line-lg">
+    <p><strong>Temporary Expenses Ending on a Specific Date</strong> <span class="muted">(optional — e.g., childcare, tuition, car loan)</span></p>
+    {% if spending.ends_on_date_items %}
+    <table class="mb-075">
+      <thead><tr><th>Name</th><th class="num">Monthly USD</th><th class="num">Annual USD</th><th>End Date</th><th></th></tr></thead>
+      <tbody>
+        {% for d in spending.ends_on_date_items %}
+        <tr>
+          <td>{{ d.name }}</td>
+          <td class="num">{{ d.monthly_usd | money }}</td>
+          <td class="num">{{ d.annual_usd | money }}</td>
+          <td>{{ d.end_date }}</td>
+          <td>
+            <form method="post" action="/setup/spending/dated/{{ d.id }}/delete" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+              <button type="submit" class="danger small">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <form method="post" action="/setup/spending/dated/add" class="row m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <label>Expense Name <input type="text" name="dated_name" placeholder="Childcare / Tuition" required></label>
+      <label>Monthly USD <input type="text" name="dated_monthly_usd" placeholder="1200" required></label>
+      <label>End Date <input type="date" name="dated_end_date" required></label>
+      <button type="submit" class="small">Add Temporary Expense</button>
+    </form>
+  </div>
+</details>
+
+<details id="spending-itemized" class="section-card" {% if spending.mode.value == 'itemized' %}open{% endif %}>
+  <summary>
+    <span>Itemized Spending Categories (Optional Granular Mode)</span>
+    <span class="badge {% if spending.mode.value == 'itemized' %}badge-ok{% endif %}">{{ plural(spending.items|length, 'item') }}</span>
+  </summary>
+  <div class="section-body">
+    {% if spending.items %}
+    <div class="table-wrap mb-1">
+      <table class="sortable">
+        <thead>
+          <tr><th>Category</th><th>Behavior</th><th>Period</th><th class="num">Entered</th><th class="num">Annual USD</th><th>End Date</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for it in spending.items %}
+          <tr>
+            <td><strong>{{ it.name }}</strong></td>
+            <td><span class="badge badge-muted">{{ it.behavior | label }}</span></td>
+            <td>{{ it.period.value | capitalize }}</td>
+            <td class="num">{{ it.amount_usd | money }}</td>
+            <td class="num"><strong>{{ it.annual_usd | money }}</strong></td>
+            <td>{{ it.end_date or '—' }}</td>
+            <td>
+              <form method="post" action="/setup/spending/items/{{ it.id }}/delete" class="inline" data-confirm="Delete spending category '{{ it.name }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/setup/spending/items/add" class="row m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <label>Category Name <input type="text" name="item_name" placeholder="e.g. Travel" required></label>
+      <label>Behavior
+        <select name="behavior">
+          {% for b in behaviors %}
+          <option value="{{ b.value }}">{{ b | label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Amount (USD) <input type="text" name="amount_usd" placeholder="1000" required></label>
+      <label>Period
+        <select name="period">
+          {% for p in periods %}
+          <option value="{{ p.value }}">{{ p.value | capitalize }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Inflation Curve
+        <select name="inflation_curve">
+          {% for c in curves %}
+          <option value="{{ c.value }}">{{ c | label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>End Date (if ends_on_date) <input type="date" name="end_date"></label>
+      <button type="submit" class="small">Add Item</button>
+    </form>
+  </div>
+</details>
+{% endblock %}

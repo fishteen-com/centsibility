@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{% if first_run %}Welcome — Set Up Passphrase{% else %}Sign In{% endif %} — Centsibility{% endblock %}
+{% block content %}
+<div class="card login-box">
+  <h1>Centsibility</h1>
+  {% if first_run %}
+  <p class="muted">
+    Welcome! Create a local household passphrase (at least 8 characters) to encrypt and protect your
+    self-hosted financial plan. Stored locally as an Argon2id hash.
+  </p>
+  {% if error %}
+  <div class="banner banner-err">{{ error }}</div>
+  {% endif %}
+  <form method="post" action="/login/setup" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <label>
+      Create Passphrase (min 8 characters)
+      <input id="login-passphrase" type="password" name="passphrase" autocomplete="new-password" minlength="8" required autofocus>
+    </label>
+    <label>
+      Confirm Passphrase
+      <input id="login-passphrase-confirm" type="password" name="confirm_passphrase" autocomplete="new-password" minlength="8" required>
+    </label>
+    <label class="check-row">
+      <input type="checkbox" data-toggle-password="#login-passphrase, #login-passphrase-confirm">
+      Show passphrase
+    </label>
+    <button type="submit">Create Passphrase &amp; Start</button>
+  </form>
+  {% else %}
+  <p class="muted">Enter your household passphrase to unlock your local retirement plan.</p>
+  {% if error %}
+  <div class="banner banner-err">{{ error }}</div>
+  {% endif %}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <label>
+      Passphrase
+      <input id="login-passphrase" type="password" name="passphrase" autocomplete="current-password" required autofocus>
+    </label>
+    <label class="check-row">
+      <input type="checkbox" data-toggle-password="#login-passphrase">
+      Show passphrase
+    </label>
+    <button type="submit">Unlock</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

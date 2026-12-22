@@ -1,0 +1,126 @@
+{# Shared Jinja2 UI macros — strictly CSP-safe (no inline styles or scripts). #}
+
+{% macro elig_badge(status) -%}
+{% set val = status.value if status is not string else status -%}
+<span class="badge {% if val == 'Fixed' %}badge-ok{% elif val == 'Discretionary' %}badge-info{% elif val == 'Excluded' %}badge-muted{% elif val == 'Unreviewed' %}badge-err{% endif %}">{{ val | bucket }}</span>
+{%- endmacro %}
+
+
+{% macro import_diff_preview(preview, csrf, title, commit_action, cancel_href, include_scope_symbol=False, sync_label='Full Snapshot Sync') %}
+<div class="card mb-125 card-accent">
+  <h2>{{ title }}</h2>
+  <p>
+    <span class="badge badge-ok">+{{ preview.added_count }} Added</span>
+    <span class="badge">~{{ preview.updated_count }} Updated</span>
+    <span class="badge">{{ preview.unchanged_count }} Unchanged</span>
+    <span class="badge {% if preview.removed_count > 0 %}badge-err{% endif %}">-{{ preview.removed_count }} Removed</span>
+    <span class="muted">
+      ({{ preview.incoming_count }} incoming ·
+      {% if preview.remove_missing %}{{ sync_label }}{% else %}Safe Deduplicated Merge{% endif %})
+    </span>
+  </p>
+  {% if preview.warnings %}
+  <div class="banner banner-warn">
+    {% for w in preview.warnings %}<div>{{ w }}</div>{% endfor %}
+  </div>
+  {% endif %}
+  <form method="post" action="{{ commit_action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="account_id" value="{{ preview.account_id }}">
+    {% if include_scope_symbol %}
+    <input type="hidden" name="scope_symbol" value="{{ preview.scope_symbol }}">
+    {% endif %}
+    <input type="hidden" name="remove_missing" value="{{ 'true' if preview.remove_missing else 'false' }}">
+    <input type="hidden" name="payload_json" value="{{ preview.payload_json }}">
+    <button type="submit">{% if preview.remove_missing %}Confirm Snapshot Sync{% else %}Confirm Deduplicated Merge{% endif %}</button>
+    <a class="btn btn-secondary" href="{{ cancel_href }}">Cancel</a>
+  </form>
+</div>
+{% endmacro %}
+
+
+{% macro cat_tree_row(node) %}
+{% set depth_cls = 'cat-depth-' ~ ([node.depth, 6] | min) %}
+{% if node.has_nested_children %}
+<tr id="{{ node.group_id }}" class="cat-tree-row cat-group-row is-expanded{% if node.depth > 0 %} cat-child-row cat-subgroup-row{% endif %}"
+    data-cat-node="{{ node.group_id }}"
+    {% if node.ancestor_ids %}data-cat-ancestors="{{ node.ancestor_ids | join(' ') }}"{% endif %}>
+  <td class="cat-group-name {{ depth_cls }}">
+    <button type="button" class="row-expand-btn cat-group-toggle" aria-expanded="true" aria-label="Toggle {{ node.parent_group }} subcategories">▾</button>
+    <strong>{{ node.parent_group }}</strong>
+    <span class="muted cat-group-count">({{ node.subgroups | length }})</span>
+  </td>
+  {{ caller() }}
+</tr>
+{% else %}
+<tr id="{{ node.group_id }}" class="cat-tree-row {% if node.depth == 0 %}cat-group-row cat-group-leaf{% else %}cat-child-row{% endif %}"
+    {% if node.ancestor_ids %}data-cat-ancestors="{{ node.ancestor_ids | join(' ') }}"{% endif %}>
+  <td class="{% if node.depth == 0 %}cat-group-name{% else %}cat-child-name{% endif %} {{ depth_cls }}">
+    {% if node.depth == 0 %}
+    <span class="cat-leaf-spacer" aria-hidden="true"></span>
+    <strong>{{ node.parent_group }}</strong>
+    {% else %}
+    <span class="cat-branch-mark" aria-hidden="true">↳</span>
+    {{ node.parent_group }}
+    {% endif %}
+  </td>
+  {{ caller() }}
+</tr>
+{% endif %}
+{% endmacro %}
+
+
+{% macro trip_candidate_row(c, trip_category_options, eligibility_options, custom_id_prefix, mode='ontrip') %}
+{% set tx = c.tx %}
+<tr>
+  <td>
+    <input type="checkbox" name="trip_tx_id" value="{{ tx.id }}" {% if mode == 'ontrip' and c.preselect %}checked{% endif %} aria-label="Select {{ tx.description }}">
+  </td>
+  {% if mode == 'prebooked' %}
+  <td class="tx-date-cell" data-sort="{{ tx.tx_date }}">
+    <div>{{ tx.tx_date }}</div>
+    <div class="muted row-note">{{ c.timing_label }}</div>
+  </td>
+  {% else %}
+  <td class="tx-date-cell">{{ tx.tx_date }}</td>
+  {% endif %}
+  <td>
+    <div><strong>{{ tx.account_name }}</strong></div>
+    <div class="muted row-note">{{ tx.source_bank | label }}</div>
+  </td>
+  <td>
+    <div>{{ tx.description }}</div>
+    <div class="tx-meta-badges">
+      {% if mode == 'prebooked' %}<span class="badge badge-info">{{ c.match_reason }}</span>{% endif %}
+      {% if tx.issuer_category %}<span class="badge badge-muted">{{ tx.issuer_category }}</span>{% endif %}
+      {% if mode == 'ontrip' and c.preselect %}<span class="badge badge-info">Likely on-trip</span>{% endif %}
+      {% if mode == 'ontrip' and c.is_recurring_home_bill %}<span class="badge badge-warn">Recurring / Home bill</span>{% endif %}
+      {% if c.is_refund %}<span class="badge badge-ok">Refund Offset</span>{% endif %}
+      {% if tx.comments %}<span class="muted row-note">{{ tx.comments }}</span>{% endif %}
+    </div>
+  </td>
+  <td class="num {% if c.is_refund %}gain{% endif %}" data-sort="{{ c.signed_amount_usd }}">
+    <strong>{% if c.is_refund %}−{% endif %}{{ (c.signed_amount_usd | abs) | money }}</strong>
+  </td>
+  <td>
+    <span>{{ tx.expense_type or '(Uncategorized)' }}</span>
+    <div class="muted row-note">{{ tx.eligible_expense.value | bucket }}</div>
+  </td>
+  <td>
+    <select class="tx-select tx-cat-select" name="trip_cat_{{ tx.id }}" data-custom-cat-target="{{ custom_id_prefix }}-{{ tx.id }}" aria-label="Target category for {{ tx.description }}">
+      {% for cat in trip_category_options %}
+      <option value="{{ cat }}" {% if cat == c.suggested_expense_type %}selected{% endif %}>{{ cat }}</option>
+      {% endfor %}
+      <option value="__custom__">+ Custom category…</option>
+    </select>
+    <input id="{{ custom_id_prefix }}-{{ tx.id }}" class="tx-input tx-custom-cat" type="text" name="trip_cat_custom_{{ tx.id }}" placeholder="New category" hidden>
+  </td>
+  <td>
+    <select class="tx-select" name="trip_elig_{{ tx.id }}" aria-label="Spend bucket for {{ tx.description }}">
+      {% for eo in eligibility_options %}
+      <option value="{{ eo.value }}" {% if eo == c.suggested_eligible_expense %}selected{% endif %}>{{ eo.value | bucket }}</option>
+      {% endfor %}
+    </select>
+  </td>
+</tr>
+{% endmacro %}

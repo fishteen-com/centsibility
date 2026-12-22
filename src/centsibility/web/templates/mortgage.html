@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_glossary.html" import col_tip, column_guide %}
+{% block title %}CA Primary Mortgage — Centsibility{% endblock %}
+{% block content %}
+<h1>California Primary Residence: Keep vs. Pay Off Early</h1>
+
+<div class="banner">
+  <strong>Payoff Trade-Off:</strong> Compares keeping your scheduled primary mortgage (including any
+  configured ARM reset) against liquidating portfolio assets to pay off the primary mortgage + HELOC in
+  candidate years. Edit mortgage, ARM reset, or candidate payoff dates under
+  <a href="/setup/real-estate#home">Set Up → Real Estate</a>.
+</div>
+
+{% if housing_summary and housing_summary.primary.enabled and housing_summary.primary.is_arm and housing_summary.primary.arm_reset_date %}
+<div class="banner banner-warn">
+  <strong>ARM Rate Reset Modeled:</strong>
+  Resets on <strong>{{ housing_summary.primary.arm_reset_date }}</strong>
+  from <strong>{{ bundle.config.primary_residence_ca.mortgage.interest_rate_annual | pct }}</strong>
+  to modeled post-reset rate <strong>{{ housing_summary.primary.arm_post_reset_rate_annual | pct }}</strong>
+  {% if housing_summary.primary.arm_est_post_reset_pi_monthly_usd is not none %}
+  (projected P&amp;I moves from <strong>{{ housing_summary.primary.mortgage_pi_monthly_usd | money }}/mo</strong>
+  to <strong>{{ housing_summary.primary.arm_est_post_reset_pi_monthly_usd | money }}/mo</strong>).
+  {% endif %}
+</div>
+{% endif %}
+
+{% if bundle.error %}
+<div class="banner banner-warn">{{ bundle.error }}</div>
+{% elif bundle.mortgage_comparison %}
+<div class="table-wrap">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Scenario</th>
+        <th class="num">{{ col_tip('payoff-tax', 'Payoff-Yr Extra Tax + ACA', 'Additional Federal + State tax and lost ACA subsidy triggered in the payoff year by liquidating assets to pay off the loan.') }}</th>
+        <th class="num">{{ col_tip('post-sav', 'Annual Post-Payoff Housing Savings', 'Reduction in annual housing cash outflow in the year after payoff (eliminates mortgage P&I and HELOC payments; property tax, insurance & maintenance remain).') }}</th>
+        <th class="num">{{ col_tip('aca-cliffs', 'ACA Cliff Years', 'Total pre-65 years crossing the 400% FPL ACA subsidy cliff over the simulation horizon.', '/aca-roth') }}</th>
+        <th class="num">Ending Portfolio</th>
+        <th class="num">Ending Net Worth</th>
+        <th class="num">{{ col_tip('nw-delta', 'Net Worth Delta vs. Keep', 'Ending Net Worth of the early payoff scenario minus Ending Net Worth of keeping the scheduled mortgage.') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set km = bundle.mortgage_comparison.keep_mortgage %}
+      <tr>
+        <td><strong>{{ km.label }}</strong></td>
+        <td class="num">{{ km.payoff_year_extra_tax_and_aca_usd | money }}</td>
+        <td class="num">{{ km.post_payoff_annual_housing_savings_usd | money }}</td>
+        <td class="num">{{ km.years_with_aca_cliff }}</td>
+        <td class="num">{{ km.ending_portfolio_usd | money }}</td>
+        <td class="num">{{ km.ending_net_worth_usd | money }}</td>
+        <td class="num muted">Baseline</td>
+      </tr>
+      {% for sc in bundle.mortgage_comparison.early_payoff_scenarios %}
+      <tr>
+        <td>{{ sc.label }}</td>
+        <td class="num loss">{{ sc.payoff_year_extra_tax_and_aca_usd | money }}</td>
+        <td class="num gain">{{ sc.post_payoff_annual_housing_savings_usd | money }}</td>
+        <td class="num">{{ sc.years_with_aca_cliff }}</td>
+        <td class="num">{{ sc.ending_portfolio_usd | money }}</td>
+        <td class="num">{{ sc.ending_net_worth_usd | money }}</td>
+        <td class="num {% if sc.net_worth_delta_vs_keep_usd >= 0 %}gain{% else %}loss{% endif %}">
+          {{ sc.net_worth_delta_vs_keep_usd | money(signed=True) }}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{{ column_guide([
+  {'key': 'payoff-tax', 'label': 'Payoff-Yr Extra Tax + ACA', 'desc': 'Incremental taxes + ACA net premium in the payoff year compared to keeping the mortgage, caused by selling taxable/retirement assets to raise payoff cash.'},
+  {'key': 'post-sav', 'label': 'Annual Post-Payoff Housing Savings', 'desc': 'Year-over-year housing outflow saved once principal & interest payments drop to $0 (property tax, insurance, and maintenance continue).', 'href': '/setup/real-estate#home', 'link_text': 'Edit Mortgage / ARM →'},
+  {'key': 'aca-cliffs', 'label': 'ACA Cliff Years', 'desc': 'Count of pre-65 years where ACA MAGI exceeded 400% FPL, forfeiting Premium Tax Credits.', 'href': '/aca-roth', 'link_text': 'ACA & Roth →'},
+  {'key': 'nw-delta', 'label': 'Net Worth Delta vs. Keep', 'desc': 'Positive means paying off early beats keeping the loan (common when mortgage/ARM reset rate exceeds after-tax portfolio returns); negative means keeping low-rate debt invested wins.'}
+]) }}
+{% else %}
+<div class="banner">No primary California residence configured.</div>
+{% endif %}
+{% endblock %}

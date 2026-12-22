@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Centsibility{% endblock %}</title>
+  <link rel="stylesheet" href="{{ asset_url('style.css') }}">
+  <script src="{{ asset_url('app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body>
+  {% if request.session.get("authenticated") %}
+  {% set p = request.url.path %}
+  {% set _sp = get_nav_setup_progress() %}
+  {% set _setup_open = (not _sp) or (not _sp.is_ready_to_simulate) or p.startswith('/setup') %}
+  {% set _sc_labels = get_active_scenario_labels(request) %}
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" id="app-sidebar">
+      <div class="sidebar-brand-row">
+        <a class="brand" href="/">Centsibility</a>
+        <div class="sidebar-brand-controls">
+          <button type="button" class="sidebar-collapse-btn secondary small" id="sidebar-collapse-btn" aria-expanded="true" aria-controls="app-sidebar" title="Collapse navigation menu">«</button>
+          <button type="button" class="nav-toggle secondary small" aria-expanded="false" aria-controls="sidebar-nav">Menu</button>
+        </div>
+      </div>
+
+      <div id="sidebar-nav" class="sidebar-nav">
+      <details class="nav-group" open>
+        <summary>Retirement Plan</summary>
+        <div class="nav-list">
+          <details class="nav-sub" name="sidebar-sub" {% if p == '/' %}open{% endif %}>
+            <summary class="{% if p == '/' %}active{% endif %}"><a class="nav-sub-link" href="/">Plan Overview</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/#current-state">Current State &amp; KPIs</a>
+              <a class="nav-child" href="/#next-steps">Next Steps &amp; Alerts</a>
+              <a class="nav-child" href="/#milestones">Upcoming Milestones</a>
+              <a class="nav-child" href="/#plan-health">Long-Term Health</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/portfolio') %}open{% endif %}>
+            <summary class="{% if p.startswith('/portfolio') %}active{% endif %}"><a class="nav-sub-link" href="/portfolio">Portfolio</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/portfolio#holdings-table">Holdings by Ticker</a>
+              <a class="nav-child" href="/portfolio#asset-location">Asset Location Matrix</a>
+              <a class="nav-child" href="/portfolio#unitemized-accounts">Unitemized Accounts</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/withdrawals') or p.startswith('/ledger') or p.startswith('/aca-roth') %}open{% endif %}>
+            <summary class="{% if p.startswith('/withdrawals') or p.startswith('/ledger') or p.startswith('/aca-roth') %}active{% endif %}"><a class="nav-sub-link" href="/withdrawals">Withdrawals</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/withdrawals#trade-ticket-drawer">Actionable Trade Ticket</a>
+              <a class="nav-child" href="/withdrawals#audit-ledger">Audit Ledger</a>
+              <a class="nav-child" href="/withdrawals#column-guide">Column Guide</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/real-estate') or p.startswith('/mortgage') or p.startswith('/foreign-rental') %}open{% endif %}>
+            <summary class="{% if p.startswith('/real-estate') or p.startswith('/mortgage') or p.startswith('/foreign-rental') %}active{% endif %}"><a class="nav-sub-link" href="/real-estate">Real Estate</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/real-estate#property-overview">Property Portfolio</a>
+              <a class="nav-child" href="/real-estate#mortgage-payoff">Mortgage Payoff</a>
+              <a class="nav-child" href="/real-estate#rental-schedule">Rental Schedule E</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/simulations') %}open{% endif %}>
+            <summary class="{% if p.startswith('/simulations') %}active{% endif %}"><a class="nav-sub-link" href="/simulations">Simulations</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/simulations#home-sale-compare">Home Sale What-If</a>
+              <a class="nav-child" href="/simulations#mc-percentiles">Monte Carlo Percentiles</a>
+              <a class="nav-child" href="/simulations#column-guide">Column Guide</a>
+            </div>
+          </details>
+
+          <a class="nav-link {% if p.startswith('/methodology') %}active{% endif %}" href="/methodology">Methodology</a>
+        </div>
+      </details>
+
+      <details class="nav-group" open>
+        <summary>Cash Flow</summary>
+        <div class="nav-list">
+          <details class="nav-sub" name="sidebar-sub" {% if p == '/expenses' or p == '/expenses/' or p == '/expenses/dashboard' %}open{% endif %}>
+            <summary class="{% if p == '/expenses' or p == '/expenses/' or p == '/expenses/dashboard' %}active{% endif %}"><a class="nav-sub-link" href="/expenses">Spending Overview</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses#spend-current-state">Current State &amp; Monthly</a>
+              <a class="nav-child" href="/expenses#spend-next-steps">Review &amp; Hygiene</a>
+              <a class="nav-child" href="/expenses#spend-merchants">Top Merchants &amp; Charges</a>
+              <a class="nav-child" href="/expenses#spend-yoy">Multi-Year Trend</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/expenses/transactions') %}open{% endif %}>
+            <summary class="{% if p.startswith('/expenses/transactions') %}active{% endif %}"><a class="nav-sub-link" href="/expenses/transactions">Transactions</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses/transactions#cc-payments">Card Payment Match</a>
+              <a class="nav-child" href="/expenses/transactions#quick-triage">Quick Review</a>
+              <a class="nav-child" href="/expenses/transactions#tx-grid">Transactions Grid</a>
+            </div>
+          </details>
+
+          <a class="nav-link {% if p.startswith('/expenses/recurring') %}active{% endif %}" href="/expenses/recurring">Recurring</a>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/expenses/summary') %}open{% endif %}>
+            <summary class="{% if p.startswith('/expenses/summary') %}active{% endif %}"><a class="nav-sub-link" href="/expenses/summary">Annual Report</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses/summary#spend-type-summary">Spend Bucket Summary</a>
+              <a class="nav-child" href="/expenses/summary#monthly-mom">Monthly Trends</a>
+              <a class="nav-child" href="/expenses/summary#nested-categories">Nested Categories</a>
+              <a class="nav-child" href="/expenses/summary#annual-reconciliation">Spending Reconciliation</a>
+              <a class="nav-child" href="/expenses/summary#cash-inflows">Income &amp; Inflows</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/expenses/yoy') %}open{% endif %}>
+            <summary class="{% if p.startswith('/expenses/yoy') %}active{% endif %}"><a class="nav-sub-link" href="/expenses/yoy">Trends (YoY)</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses/yoy#yoy-chart">Chart &amp; Biggest Movers</a>
+              <a class="nav-child" href="/expenses/yoy#yoy-totals">Spend Bucket Totals</a>
+              <a class="nav-child" href="/expenses/yoy#nested-categories">Nested Comparison</a>
+              <a class="nav-child" href="/expenses/yoy#yoy-deposits">Income YoY</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/expenses/trips') %}open{% endif %}>
+            <summary class="{% if p.startswith('/expenses/trips') %}active{% endif %}"><a class="nav-sub-link" href="/expenses/trips">Trips</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses/trips#saved-trips">Saved Trips</a>
+              <a class="nav-child" href="/expenses/trips#trip-form">Add / Edit Trip</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/expenses/import') or p.startswith('/expenses/rules') %}open{% endif %}>
+            <summary class="{% if p.startswith('/expenses/import') or p.startswith('/expenses/rules') %}active{% endif %}"><a class="nav-sub-link" href="/expenses/import">Import &amp; Rules</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses/import#upload-csv">Upload Statement</a>
+              <a class="nav-child" href="/expenses/import#auto-rules">Rules</a>
+              <a class="nav-child" href="/expenses/import#coverage-matrix">Statement Coverage</a>
+              <a class="nav-child" href="/expenses/import#imported-batches">Imported Summary</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/expenses/categories') %}open{% endif %}>
+            <summary class="{% if p.startswith('/expenses/categories') %}active{% endif %}"><a class="nav-sub-link" href="/expenses/categories">Categories</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/expenses/categories#add-category">Add Category</a>
+              <a class="nav-child" href="/expenses/categories#category-tree">Category Tree</a>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nav-group" {% if _setup_open %}open{% endif %}>
+        <summary>Setup</summary>
+        <div class="nav-list">
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/setup/profile') %}open{% endif %}>
+            <summary class="{% if p.startswith('/setup/profile') %}active{% endif %}"><a class="nav-sub-link" href="/setup/profile">Profile &amp; Income</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/setup/profile#household">Household, State &amp; SS</a>
+              <a class="nav-child" href="/setup/profile#income">Income Streams</a>
+              <a class="nav-child" href="/setup/profile#aca">ACA Marketplace</a>
+              <a class="nav-child" href="/setup/profile#assumptions">Strategy &amp; Assumptions</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/setup/real-estate') %}open{% endif %}>
+            <summary class="{% if p.startswith('/setup/real-estate') %}active{% endif %}"><a class="nav-sub-link" href="/setup/real-estate">Real Estate</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/setup/real-estate#properties">Properties &amp; Loans (All Types)</a>
+              <a class="nav-child" href="/setup/real-estate#home">Primary Residence</a>
+              <a class="nav-child" href="/setup/real-estate#heloc">HELOC on Primary Home</a>
+              <a class="nav-child" href="/setup/real-estate#rentals">Foreign Rental Properties</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/setup/accounts') %}open{% endif %}>
+            <summary class="{% if p.startswith('/setup/accounts') %}active{% endif %}"><a class="nav-sub-link" href="/setup/accounts">Accounts</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/setup/accounts#accounts-list">Accounts Table</a>
+              <a class="nav-child" href="/setup/accounts#account-form">Add / Edit Account</a>
+              <a class="nav-child" href="/setup/accounts#roth-cohorts">5-Year Roth Cohorts</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/setup/lots') %}open{% endif %}>
+            <summary class="{% if p.startswith('/setup/lots') %}active{% endif %}"><a class="nav-sub-link" href="/setup/lots">Taxable Lots</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/setup/lots#import-lots">Import CSV / Paste</a>
+              <a class="nav-child" href="/setup/lots#add-lot">Add Individual Lot</a>
+              <a class="nav-child" href="/setup/lots#lots-table">Taxable Lots Table</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/setup/positions') %}open{% endif %}>
+            <summary class="{% if p.startswith('/setup/positions') %}active{% endif %}"><a class="nav-sub-link" href="/setup/positions">Retirement Holdings</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/setup/positions#import-positions">Import Positions CSV</a>
+              <a class="nav-child" href="/setup/positions#add-position">Add Holding</a>
+              <a class="nav-child" href="/setup/positions#positions-table">Holdings Table</a>
+            </div>
+          </details>
+
+          <details class="nav-sub" name="sidebar-sub" {% if p.startswith('/setup/spending') %}open{% endif %}>
+            <summary class="{% if p.startswith('/setup/spending') %}active{% endif %}"><a class="nav-sub-link" href="/setup/spending">Retirement Budget</a></summary>
+            <div class="nav-children">
+              <a class="nav-child" href="/setup/spending#modeled-housing">Modeled Housing</a>
+              <a class="nav-child" href="/setup/spending#spending-estimator">Monthly Estimator</a>
+              <a class="nav-child" href="/setup/spending#spending-itemized">Itemized Categories</a>
+            </div>
+          </details>
+
+          <a class="nav-link {% if p.startswith('/setup/backup') %}active{% endif %}" href="/setup/backup">Backup / Restore</a>
+        </div>
+      </details>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-prefs-row">
+          <button type="button" id="privacy-toggle-btn" class="secondary small" aria-pressed="false" title="Blur all currency figures for privacy">Hide $</button>
+          <button type="button" id="theme-toggle-btn" class="secondary small" aria-pressed="false" title="Toggle Dark Mode">Dark</button>
+        </div>
+        {% if not is_demo_readonly() %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+          <button type="submit" class="secondary small">Log out</button>
+        </form>
+        {% endif %}
+      </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <button type="button" class="sidebar-expand-fab secondary small" id="sidebar-expand-btn" aria-expanded="false" aria-controls="app-sidebar" title="Show navigation menu" hidden>☰ Menu</button>
+      {% if is_demo_readonly() %}
+      <div class="demo-bar" role="status">
+        <span>
+          <strong>Live Read-Only Demo (Denver, CO):</strong>
+          Explore the full retirement plan, trade ticket, and interactive what-if simulations. Self-host with Docker to add your own household data.
+        </span>
+      </div>
+      {% elif is_demo_mode() %}
+      <div class="demo-bar" role="status">
+        <span>
+          <strong>Sample Test Data:</strong>
+          You're viewing synthetic demo data (Denver, CO). Ready to clear it and add your own data?
+        </span>
+        <form method="post" action="/demo/clear" class="inline" data-confirm="Clear all sample test data and start fresh with your own data? Your login passphrase will be kept.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+          <button type="submit" class="small">Clear &amp; Add My Own Data</button>
+        </form>
+      </div>
+      {% endif %}
+      {% set _flashes = resolve_flashes(request, flash_ok|default(none), flash_err|default(none)) %}
+      {% if _flashes[0] %}<div class="banner banner-ok">{{ _flashes[0] }}</div>{% endif %}
+      {% if _flashes[1] %}<div class="banner banner-err">{{ _flashes[1] }}</div>{% endif %}
+
+      {% if _sc_labels and (p == '/' or p.startswith('/withdrawals') or p.startswith('/ledger') or p.startswith('/aca-roth') or p.startswith('/real-estate') or p.startswith('/mortgage') or p.startswith('/foreign-rental') or p.startswith('/simulations') or p.startswith('/portfolio')) %}
+      <div class="scenario-bar">
+        <span>
+          <strong>Active What-If Scenario:</strong>
+          {{ _sc_labels | join(" · ") }}
+          <span class="muted">(session only)</span>
+        </span>
+        <form method="post" action="/scenarios/reset" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+          <input type="hidden" name="next_path" value="{{ p }}">
+          <button type="submit" class="secondary small">Reset to Baseline</button>
+        </form>
+      </div>
+      {% endif %}
+
+      {% if _sp and (not _sp.is_ready_to_simulate) and p.startswith('/setup') %}
+      <nav class="setup-stepper" aria-label="Onboarding setup progress">
+        <a class="step-pill {% if _sp.profile_done %}is-done{% endif %} {% if p.startswith('/setup/profile') %}is-current{% endif %}" href="/setup/profile">
+          <span class="step-num">{% if _sp.profile_done %}✓{% else %}1{% endif %}</span>
+          <span>Profile &amp; State</span>
+        </a>
+        <a class="step-pill {% if _sp.accounts_done %}is-done{% endif %} {% if p.startswith('/setup/accounts') %}is-current{% endif %}" href="/setup/accounts">
+          <span class="step-num">{% if _sp.accounts_done %}✓{% else %}2{% endif %}</span>
+          <span>Accounts</span>
+        </a>
+        <a class="step-pill {% if _sp.lots_done %}is-done{% endif %} {% if p.startswith('/setup/lots') %}is-current{% endif %}" href="/setup/lots">
+          <span class="step-num">{% if _sp.lots_done %}✓{% else %}3{% endif %}</span>
+          <span>Taxable Lots</span>
+        </a>
+        <a class="step-pill {% if _sp.spending_done %}is-done{% endif %} {% if p.startswith('/setup/spending') %}is-current{% endif %}" href="/setup/spending">
+          <span class="step-num">{% if _sp.spending_done %}✓{% else %}4{% endif %}</span>
+          <span>Spending Budget</span>
+        </a>
+        <span class="stepper-next">
+          {% if not _sp.profile_done and not p.startswith('/setup/profile') %}
+          <a class="btn btn-small" href="/setup/profile">Next: Profile →</a>
+          {% elif _sp.profile_done and not _sp.accounts_done and not p.startswith('/setup/accounts') %}
+          <a class="btn btn-small" href="/setup/accounts">Next: Accounts →</a>
+          {% elif _sp.accounts_done and not _sp.lots_done and not p.startswith('/setup/lots') %}
+          <a class="btn btn-small" href="/setup/lots">Next: Taxable Lots →</a>
+          {% elif _sp.accounts_done and not _sp.spending_done and not p.startswith('/setup/spending') %}
+          <a class="btn btn-small" href="/setup/spending">Next: Spending →</a>
+          {% else %}
+          <a class="btn btn-secondary btn-small" href="/">Dashboard →</a>
+          {% endif %}
+        </span>
+      </nav>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% else %}
+  <main class="content-unauth">
+    {% block unauth_content %}{{ self.content() }}{% endblock %}
+  </main>
+  {% endif %}
+</body>
+</html>

@@ -1,0 +1,341 @@
+{% extends "base.html" %}
+{% block title %}Setup: Real Estate — Centsibility{% endblock %}
+{% block content %}
+<h1>Set Up — Real Estate</h1>
+
+{% if not profile %}
+<div class="banner banner-warn">
+  Save <a href="/setup/profile#household">Household &amp; Social Security</a> first before adding Real Estate details.
+</div>
+{% endif %}
+
+{% set home = profile.primary_residence_ca if profile else None %}
+{% set heloc = home.heloc if home else None %}
+{% set rentals = profile.foreign_rental_properties if profile else [] %}
+{% set cur_state = profile.household.state.upper() if profile else '' %}
+
+<details id="properties" class="section-card" {% if properties or editing_prop or (cur_state and cur_state != 'CA') or (not home and not rentals) %}open{% endif %}>
+  <summary>
+    <span>Properties &amp; Loans (Any State or Country — Primary, Second Home, US Rental, Foreign Rental, Land)</span>
+    <span class="badge {% if properties %}badge-ok{% endif %}">{{ plural(properties|length, 'property', 'properties') }}</span>
+  </summary>
+  <div class="section-body">
+    <p class="muted intro-lead">
+      Add any combination of primary residences, vacation homes, US domestic rentals (27.5-yr MACRS),
+      foreign rentals (ADS + §988 FX), or land — each with multiple mortgages, ARMs, or HELOCs.
+    </p>
+    {% if properties %}
+    <div class="table-wrap mb-1">
+      <table>
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>Type</th>
+            <th>Location / CCY</th>
+            <th class="num">Market Value</th>
+            <th class="num">Loans</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pr in properties %}
+          <tr>
+            <td><strong>{{ pr.name }}</strong></td>
+            <td><span class="badge badge-info">{{ pr.property_type | label }}</span></td>
+            <td class="muted">{{ pr.state_code or pr.country_code }} · {{ pr.native_currency }}</td>
+            <td class="num"><strong>{{ pr.current_market_value_native | money }}</strong></td>
+            <td class="num">{{ plural(pr.loans | length, 'loan') }}</td>
+            <td>
+              <a class="btn btn-secondary btn-small" href="/setup/real-estate?edit_prop={{ pr.id }}#properties">Edit</a>
+              <form method="post" action="/setup/real-estate/properties/{{ pr.id }}/delete" class="inline" data-confirm="Delete property '{{ pr.name }}' and all attached loans?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% for pr in properties %}
+    <div class="card mb-09">
+      <div class="dc-banner-row mb-075">
+        <strong>Loans on {{ pr.name }}</strong>
+        <span class="muted">{{ plural(pr.loans | length, 'loan') }} attached</span>
+      </div>
+      {% if pr.loans %}
+      <table class="mb-075">
+        <thead>
+          <tr><th>Loan</th><th>Type</th><th class="num">Balance</th><th class="num">Rate</th><th class="num">Payment/mo</th><th>Payoff</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for ln in pr.loans %}
+          <tr>
+            <td><strong>{{ ln.name }}</strong></td>
+            <td><span class="badge badge-muted">{{ ln.loan_type | label }}</span></td>
+            <td class="num">{{ ln.current_balance | money }}</td>
+            <td class="num">{{ ln.interest_rate_annual | pct }}</td>
+            <td class="num">{{ ln.monthly_payment | money }}</td>
+            <td class="muted">{{ ln.payoff_date or '—' }}</td>
+            <td>
+              <form method="post" action="/setup/real-estate/properties/{{ pr.id }}/loans/{{ ln.id }}/delete" class="inline" data-confirm="Remove loan '{{ ln.name }}' from '{{ pr.name }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <form method="post" action="/setup/real-estate/properties/{{ pr.id }}/loans/save" class="row m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <label>Loan Name <input type="text" name="loan_name" placeholder="e.g. 30-yr Fixed, HELOC" required></label>
+        <label>Loan Type
+          <select name="loan_type">
+            {% for lt in loan_types %}
+            <option value="{{ lt.value }}">{{ lt | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Current Balance <input type="text" name="loan_balance" placeholder="400000" required></label>
+        <label>Rate (%) <input type="text" name="loan_rate_pct" placeholder="6.25" required></label>
+        <label>Monthly Payment <input type="text" name="loan_monthly_payment" placeholder="2450" required></label>
+        <label>Payoff Date <input type="date" name="loan_payoff_date"></label>
+        <button type="submit" class="small">Add Loan</button>
+      </form>
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    {% if profile %}
+    {% set ep = editing_prop %}
+    <form method="post" action="/setup/real-estate/properties/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="prop_id" value="{{ ep.id if ep else '' }}">
+      <p><strong>{% if ep %}Edit Property: {{ ep.name }}{% else %}Add Property{% endif %}</strong></p>
+      <div class="form-grid">
+        <label>Property Name <input type="text" name="prop_name" placeholder="e.g. Primary Home, Austin Duplex" value="{{ ep.name if ep else '' }}" required></label>
+        <label>Property Type
+          <select name="property_type" data-prop-type-select="1">
+            {% for pt in property_types %}
+            <option value="{{ pt.value }}" {% if ep and ep.property_type == pt %}selected{% endif %}>{{ pt | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>US State (if US property)
+          <select name="prop_state_code">
+            <option value="">— Non-US / None —</option>
+            {% for code, sname in supported_states %}
+            <option value="{{ code }}" {% if (ep and ep.state_code == code) or (not ep and cur_state == code) %}selected{% endif %}>{{ code }} — {{ sname }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Country Code (2-letter) <input type="text" name="prop_country_code" maxlength="2" value="{{ ep.country_code if ep else 'US' }}"></label>
+        <label>Currency (3-letter) <input type="text" name="prop_currency" maxlength="3" value="{{ ep.native_currency if ep else 'USD' }}"></label>
+        <label>Purchase Date <input type="date" name="prop_purchase_date" value="{{ ep.purchase_date.isoformat() if ep else '' }}" required></label>
+        <label>Purchase Price <input type="text" name="prop_purchase_price" placeholder="650000" value="{{ ep.purchase_price_native if ep else '' }}" required></label>
+        <label>Current Market Value <input type="text" name="prop_market_value" placeholder="780000" value="{{ ep.current_market_value_native if ep else '' }}" required></label>
+        <label>Assessed Value (USD) <input type="text" name="prop_assessed_usd" placeholder="700000" value="{{ ep.property_tax.current_assessed_value_usd if ep and ep.property_tax else '0' }}"></label>
+        <label>Base Property Tax Rate (%) <input type="text" name="prop_tax_rate_pct" value="{{ ep.property_tax.base_tax_rate | pct_input if ep and ep.property_tax else '1.0' }}"></label>
+        <label>Annual Assessment Cap (%, blank = uncapped) <input type="text" name="prop_tax_cap_pct" placeholder="e.g. 2 for CA, 3 for FL" value="{{ ep.property_tax.annual_assessment_cap | pct_input if ep and ep.property_tax and ep.property_tax.annual_assessment_cap is not none else '' }}"></label>
+        <label>Annual Insurance (USD) <input type="text" name="prop_insurance_usd" value="{{ ep.insurance_and_maintenance.annual_insurance_usd if ep and ep.insurance_and_maintenance else '0' }}"></label>
+        <label>Annual Maintenance (USD) <input type="text" name="prop_maintenance_usd" value="{{ ep.insurance_and_maintenance.annual_maintenance_usd if ep and ep.insurance_and_maintenance else '0' }}"></label>
+        <label>Planned Sale Year (optional) <input type="number" name="prop_planned_sale_year" min="2025" max="2100" placeholder="Keep" value="{{ ep.planned_sale_date.year if ep and ep.planned_sale_date else '' }}"></label>
+      </div>
+
+      <div data-prop-section="rental" {% if not ep or ep.property_type.value not in ['us_rental', 'foreign_rental'] %}hidden{% endif %}>
+        <div class="form-subhead">Rental Operations &amp; Depreciation</div>
+        <div class="form-grid">
+          <label>Monthly Gross Rent <input type="text" name="prop_monthly_rent" value="{{ ep.rental.monthly_gross_rent_native if ep and ep.rental else '0' }}"></label>
+          <label>Vacancy Rate (%) <input type="text" name="prop_vacancy_pct" value="{{ ep.rental.vacancy_rate | pct_input if ep and ep.rental else '5' }}"></label>
+          <label>Annual OpEx <input type="text" name="prop_annual_opex" value="{{ ep.rental.annual_opex_native if ep and ep.rental else '0' }}"></label>
+          <label>Land Value (%) <input type="text" name="prop_land_pct" value="{{ ep.rental.land_value_pct | pct_input if ep and ep.rental else '20' }}"></label>
+          <label>Fed Depreciation Years (27.5 US / 30 Foreign) <input type="text" name="prop_dep_fed" value="{{ ep.rental.depreciation_years_federal if ep and ep.rental else '27.5' }}"></label>
+          <label>State Depreciation Years <input type="text" name="prop_dep_state" value="{{ ep.rental.depreciation_years_state if ep and ep.rental else '27.5' }}"></label>
+        </div>
+      </div>
+
+      <div data-prop-section="foreign" {% if not ep or ep.property_type.value != 'foreign_rental' %}hidden{% endif %}>
+        <div class="form-subhead">Foreign Currency (FX) &amp; Foreign Tax</div>
+        <div class="form-grid">
+          <label>Acquisition FX (USD per 1 Native) <input type="text" name="prop_acq_fx" value="{{ ep.acquisition_fx_usd_per_native if ep else '1' }}"></label>
+          <label>Spot FX (USD per 1 Native) <input type="text" name="prop_fx_spot" value="{{ ep.fx_assumptions.spot_usd_per_native if ep and ep.fx_assumptions else '1' }}"></label>
+          <label>Foreign Income Tax Rate (%) <input type="text" name="prop_foreign_tax_pct" value="{{ ep.rental.foreign_income_tax_effective_rate | pct_input if ep and ep.rental else '20' }}"></label>
+        </div>
+      </div>
+
+      <button type="submit">{% if ep %}Update Property{% else %}Add Property{% endif %}</button>
+      {% if ep %}<a class="btn btn-secondary" href="/setup/real-estate#properties">Cancel Edit</a>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</details>
+
+<details id="home" class="section-card" {% if home or cur_state == 'CA' %}open{% endif %}>
+  <summary>
+    <span>Primary Residence (Legacy CA Prop 13 / ARM / HELOC Model)</span>
+    <span class="badge {% if home %}badge-ok{% endif %}">{% if home %}Enabled · {{ home.current_market_value_usd | money }}{% else %}Optional / Disabled{% endif %}</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/setup/real-estate/home">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <p><label class="check-row"><input type="checkbox" name="home_enabled" value="true" {% if home and home.enabled %}checked{% endif %}> Enable California Primary Residence</label></p>
+      <div class="form-grid">
+        <label>Purchase Date <input type="date" name="purchase_date" value="{{ home.purchase_date.isoformat() if home else '' }}"></label>
+        <label>Purchase Price (USD) <input type="text" name="purchase_price_usd" value="{{ home.purchase_price_usd if home else '' }}"></label>
+        <label>Capital Improvements (USD, adds to §121 basis) <input type="text" name="capital_improvements_usd" placeholder="0" value="{{ home.capital_improvements_usd if home else '0' }}"></label>
+        <label>Current Market Value (USD) <input type="text" name="current_market_value_usd" value="{{ home.current_market_value_usd if home else '' }}"></label>
+        <label>Home Appreciation Rate (%/yr, blank = CPI) <input type="text" name="home_appreciation_pct" placeholder="default: CPI" value="{{ home.home_appreciation_annual | pct_input if home and home.home_appreciation_annual is not none else '' }}"></label>
+        <label>Mortgage Original Principal (USD) <input type="text" name="original_principal_usd" value="{{ home.mortgage.original_principal_usd if home else '' }}"></label>
+        <label>Current Mortgage Balance (USD) <input type="text" name="current_balance_usd" value="{{ home.mortgage.current_balance_usd if home else '' }}"></label>
+        <label>Mortgage Interest Rate (%) <input type="text" name="interest_rate_pct" placeholder="e.g. 3.125" value="{{ home.mortgage.interest_rate_annual | pct_input if home else '' }}"></label>
+        <label>Monthly Mortgage P&amp;I (USD) <input type="text" name="monthly_pi_usd" value="{{ home.mortgage.monthly_pi_usd if home else '' }}"></label>
+        <label>Mortgage Origination Date <input type="date" name="origination_date" value="{{ home.mortgage.origination_date.isoformat() if home else '' }}"></label>
+        <label>Mortgage Payoff Date <input type="date" name="payoff_date" value="{{ home.mortgage.payoff_date.isoformat() if home else '' }}"></label>
+        <label>Fed Deductible Debt Cap (USD) <input type="text" name="fed_debt_cap_usd" value="{{ home.mortgage.fed_deductible_debt_cap_usd if home else '750000' }}"></label>
+        <label>CA Deductible Debt Cap (USD) <input type="text" name="ca_debt_cap_usd" value="{{ home.mortgage.ca_deductible_debt_cap_usd if home else '1000000' }}"></label>
+        <label>Current Prop 13 Assessed Value (USD) <input type="text" name="assessed_value_usd" value="{{ home.property_tax.current_assessed_value_usd if home else '' }}"></label>
+        <label>Base Property Tax Rate (%) <input type="text" name="base_tax_rate_pct" value="{{ home.property_tax.base_tax_rate | pct_input if home else '1.1' }}"></label>
+        <label>Prop 13 Annual Cap (%) <input type="text" name="prop13_cap_pct" value="{{ home.property_tax.prop13_annual_cap | pct_input if home else '2' }}"></label>
+        <label>Fixed Parcel Assessments (USD/yr) <input type="text" name="parcel_assessments_usd" value="{{ home.property_tax.fixed_parcel_assessments_usd if home else '0' }}"></label>
+        <label>Annual Home Insurance (USD) <input type="text" name="annual_insurance_usd" value="{{ home.insurance_and_maintenance.annual_insurance_usd if home else '' }}"></label>
+        <label>Annual Maintenance (USD) <input type="text" name="annual_maintenance_usd" value="{{ home.insurance_and_maintenance.annual_maintenance_usd if home else '' }}"></label>
+        <label>Ins/Maint Spread Over CPI (%) <input type="text" name="ins_maint_spread_pct" value="{{ home.insurance_and_maintenance.inflation_spread_over_cpi | pct_input if home else '1.5' }}"></label>
+        <label>Early Payoff Candidate Dates (comma YYYY-MM-DD) <input type="text" name="candidate_payoff_dates" placeholder="2034-01-01, 2034-07-01" value="{% if home %}{{ home.payoff_comparison.candidate_payoff_dates | map('string') | join(', ') }}{% endif %}"></label>
+      </div>
+      <p>
+        <label class="check-row">
+          <input type="checkbox" name="disable_housing_inflation" value="true" {% if home and not home.insurance_and_maintenance.inflate_with_cpi %}checked{% endif %}>
+          Disable CPI inflation on housing carrying costs (keep property tax, insurance &amp; maintenance flat at 0% growth; mortgage P&amp;I is always 0% CPI)
+        </label>
+      </p>
+      <hr class="hr-line">
+      <p>
+        <label class="check-row">
+          <input type="checkbox" name="is_arm" value="true" data-arm-toggle="1" {% if home and home.mortgage.is_arm %}checked{% endif %}>
+          <strong>Adjustable-Rate Mortgage (ARM)</strong> — re-amortize P&amp;I at rate reset date (e.g. Dec 2027)
+        </label>
+      </p>
+      <div class="form-grid" data-arm-fields="1" {% if not (home and home.mortgage.is_arm) %}hidden{% endif %}>
+        <label>ARM Rate Reset Date <input type="date" name="arm_reset_date" value="{{ home.mortgage.arm_reset_date.isoformat() if home and home.mortgage.arm_reset_date else '' }}"></label>
+        <label>Modeled Post-Reset Rate (%) <input type="text" name="arm_post_reset_rate_pct" placeholder="e.g. 6.5" value="{{ home.mortgage.arm_post_reset_rate_annual | pct_input if home and home.mortgage.arm_post_reset_rate_annual is not none else '' }}"></label>
+        <label>Initial Reset Cap (%, optional) <input type="text" name="arm_initial_cap_pct" placeholder="e.g. 2.0 or 5.0" value="{{ home.mortgage.arm_initial_cap | pct_input if home and home.mortgage.arm_initial_cap is not none else '' }}"></label>
+        <label>Periodic Reset Cap (%, optional) <input type="text" name="arm_periodic_cap_pct" placeholder="e.g. 2.0" value="{{ home.mortgage.arm_periodic_cap | pct_input if home and home.mortgage.arm_periodic_cap is not none else '' }}"></label>
+        <label>Lifetime Cap Above Initial (%, optional) <input type="text" name="arm_lifetime_cap_pct" placeholder="e.g. 5.0" value="{{ home.mortgage.arm_lifetime_cap | pct_input if home and home.mortgage.arm_lifetime_cap is not none else '' }}"></label>
+        <label>Rate Floor (%, optional) <input type="text" name="arm_floor_rate_pct" placeholder="e.g. 2.75" value="{{ home.mortgage.arm_floor_rate | pct_input if home and home.mortgage.arm_floor_rate is not none else '' }}"></label>
+        <label>Reset Interval (months) <input type="number" name="arm_reset_interval_months" min="1" max="60" value="{{ home.mortgage.arm_reset_interval_months if home else 12 }}"></label>
+      </div>
+      <button type="submit">Save Primary Residence</button>
+    </form>
+  </div>
+</details>
+
+<details id="heloc" class="section-card" {% if heloc and heloc.enabled %}open{% endif %}>
+  <summary>
+    <span>HELOC on Primary Residence</span>
+    <span class="badge {% if heloc and heloc.enabled %}badge-ok{% endif %}">
+      {% if heloc and heloc.enabled %}Balance {{ heloc.current_balance_usd | money }} · {{ heloc.interest_rate_annual | pct_input }}%{% else %}Optional / Disabled{% endif %}
+    </span>
+  </summary>
+  <div class="section-body">
+    {% if not home %}
+    <div class="banner banner-warn">Enable and save your Primary Residence above first before configuring a HELOC.</div>
+    {% else %}
+    <form method="post" action="/setup/real-estate/heloc">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <p><label class="check-row"><input type="checkbox" name="heloc_enabled" value="true" {% if heloc and heloc.enabled %}checked{% endif %}> Enable HELOC on Primary Residence</label></p>
+      <div class="form-grid">
+        <label>Credit Limit (USD) <input type="text" name="heloc_credit_limit_usd" placeholder="e.g. 250000" value="{{ heloc.credit_limit_usd if heloc else '' }}"></label>
+        <label>Current Balance Drawn (USD) <input type="text" name="heloc_balance_usd" placeholder="e.g. 50000" value="{{ heloc.current_balance_usd if heloc else '' }}"></label>
+        <label>Interest Rate / APR (%) <input type="text" name="heloc_rate_pct" placeholder="e.g. 7.5" value="{{ heloc.interest_rate_annual | pct_input if heloc else '7.5' }}"></label>
+        <label>Monthly Payment (USD) <input type="text" name="heloc_monthly_payment_usd" placeholder="e.g. 1200" value="{{ heloc.monthly_payment_usd if heloc else '' }}"></label>
+        <label>Interest-Only Draw End Date (optional) <input type="date" name="heloc_io_until" value="{{ heloc.interest_only_until_date.isoformat() if heloc and heloc.interest_only_until_date else '' }}"></label>
+        <label>Target / Hard Payoff Date (optional) <input type="date" name="heloc_payoff_date" value="{{ heloc.payoff_date.isoformat() if heloc and heloc.payoff_date else '' }}"></label>
+        <label class="check-row"><input type="checkbox" name="heloc_home_improvement" value="true" {% if (not heloc) or heloc.used_for_home_improvement %}checked{% endif %}> Used for Home Improvement (tax-deductible within Fed $750k / CA $1M cap)</label>
+      </div>
+      <button type="submit">Save HELOC</button>
+    </form>
+    {% endif %}
+  </div>
+</details>
+
+<details id="rentals" class="section-card" {% if rentals or editing_rental %}open{% endif %}>
+  <summary>
+    <span>Foreign Rental Properties (Dual ADS, PAL, FTC &amp; IRC §988)</span>
+    <span class="badge {% if rentals %}badge-ok{% endif %}">{{ plural(rentals|length, 'property', 'properties') }}</span>
+  </summary>
+  <div class="section-body">
+    {% if rentals %}
+    <div class="table-wrap mb-1">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Country / CCY</th><th>Placed in Service</th><th class="num">Purchase (Native)</th><th class="num">Rent/mo (Native)</th><th class="num">Spot FX</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for r in rentals %}
+          <tr>
+            <td><strong>{{ r.name }}</strong></td>
+            <td>{{ r.country_code }} / {{ r.native_currency }}</td>
+            <td>{{ r.placed_in_service_date }}</td>
+            <td class="num">{{ r.purchase_price_native }}</td>
+            <td class="num">{{ r.operations.monthly_gross_rent_native }}</td>
+            <td class="num">{{ r.fx_assumptions.spot_usd_per_native }}</td>
+            <td>
+              <a class="btn btn-secondary btn-small" href="/setup/real-estate?edit_rental={{ r.id }}#rentals">Edit</a>
+              <form method="post" action="/setup/real-estate/rentals/{{ r.id }}/delete" class="inline" data-confirm="Delete foreign rental property '{{ r.name }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% set er = editing_rental %}
+    <form method="post" action="/setup/real-estate/rentals/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="rental_id" value="{{ er.id if er else '' }}">
+      <p><strong>{% if er %}Edit Foreign Rental: {{ er.name }}{% else %}Add Foreign Rental Property{% endif %}</strong></p>
+      <div class="form-grid">
+        <label>Property Name <input type="text" name="rental_name" value="{{ er.name if er else '' }}" required></label>
+        <label>Country Code (2-letter) <input type="text" name="country_code" maxlength="2" value="{{ er.country_code if er else '' }}" placeholder="e.g. IN, PT, UK" required></label>
+        <label>Native Currency (3-letter) <input type="text" name="native_currency" maxlength="3" value="{{ er.native_currency if er else '' }}" placeholder="e.g. INR, EUR, GBP" required></label>
+        <label>Placed-in-Service Date <input type="date" name="placed_in_service_date" value="{{ er.placed_in_service_date.isoformat() if er else '' }}" required></label>
+        <label>Fed ADS Years (30 post-2017 / 40 pre-2018) <input type="number" name="dep_years_fed" value="{{ er.depreciation_years_federal if er else 30 }}"></label>
+        <label>CA ADS Years (40 standard) <input type="number" name="dep_years_ca" value="{{ er.depreciation_years_california if er else 40 }}"></label>
+        <label>Purchase Price (Native) <input type="text" name="purchase_price_native" value="{{ er.purchase_price_native if er else '' }}" required></label>
+        <label>Land Value (%) <input type="text" name="land_value_pct" value="{{ er.land_value_pct | pct_input if er else '25' }}" required></label>
+        <label>Capitalized Closing Costs (Native) <input type="text" name="closing_costs_native" value="{{ er.closing_costs_capitalized_native if er else '0' }}"></label>
+        <label>Acquisition FX (USD per 1 Native) <input type="text" name="acquisition_fx" value="{{ er.acquisition_fx_usd_per_native if er else '' }}" required></label>
+        <label>Mortgage Origination Date <input type="date" name="mort_origination_date" value="{{ er.mortgage.origination_date.isoformat() if er else '' }}"></label>
+        <label>Mortgage Origination FX (Sec 988) <input type="text" name="mort_origination_fx" value="{{ er.mortgage.origination_fx_usd_per_native if er else '' }}"></label>
+        <label>Mortgage Original Principal (Native) <input type="text" name="mort_original_principal" value="{{ er.mortgage.original_principal_native if er else '' }}" required></label>
+        <label>Mortgage Current Balance (Native) <input type="text" name="mort_current_balance" value="{{ er.mortgage.current_balance_native if er else '0' }}"></label>
+        <label>Mortgage Interest Rate (%) <input type="text" name="mort_interest_rate_pct" value="{{ er.mortgage.interest_rate_annual | pct_input if er else '3.5' }}"></label>
+        <label>Mortgage Monthly P&amp;I (Native) <input type="text" name="mort_monthly_pi" value="{{ er.mortgage.monthly_pi_native if er else '0' }}"></label>
+        <label>Mortgage Payoff Date <input type="date" name="mort_payoff_date" value="{{ er.mortgage.payoff_date.isoformat() if er else '' }}" required></label>
+        <label>Monthly Gross Rent (Native) <input type="text" name="monthly_gross_rent_native" value="{{ er.operations.monthly_gross_rent_native if er else '' }}" required></label>
+        <label>Vacancy Rate (%) <input type="text" name="vacancy_rate_pct" value="{{ er.operations.vacancy_rate | pct_input if er else '5' }}"></label>
+        <label>Annual OpEx (Native) <input type="text" name="annual_opex_native" value="{{ er.operations.annual_opex_native if er else '0' }}"></label>
+        <label>Rent Inflation (%/yr) <input type="text" name="rent_inflation_pct" value="{{ er.operations.rent_inflation_native | pct_input if er else '2.5' }}"></label>
+        <label>OpEx Inflation (%/yr) <input type="text" name="opex_inflation_pct" value="{{ er.operations.opex_inflation_native | pct_input if er else '3.0' }}"></label>
+        <label>Foreign Income Tax Rate (%) <input type="text" name="foreign_tax_rate_pct" value="{{ er.operations.foreign_income_tax_effective_rate | pct_input if er else '25' }}"></label>
+        <label>Spot FX (USD per 1 Native) <input type="text" name="fx_spot" value="{{ er.fx_assumptions.spot_usd_per_native if er else '' }}" required></label>
+        <label>FX Annual Drift (%) <input type="text" name="fx_drift_pct" value="{{ er.fx_assumptions.annual_drift | pct_input if er else '0' }}"></label>
+        <label>FX Annual Volatility (%) <input type="text" name="fx_vol_pct" value="{{ er.fx_assumptions.annual_volatility | pct_input if er else '8' }}"></label>
+        <label>Initial Fed Suspended PAL (USD) <input type="text" name="fed_pal_usd" value="{{ er.carryforwards_initial.federal_pal_suspended_usd if er else '0' }}"></label>
+        <label>Initial CA Suspended PAL (USD) <input type="text" name="ca_pal_usd" value="{{ er.carryforwards_initial.california_pal_suspended_usd if er else '0' }}"></label>
+        <label>Initial Fed FTC Carryfwd (USD) <input type="text" name="fed_ftc_usd" value="{{ er.carryforwards_initial.federal_ftc_carryforward_usd if er else '0' }}"></label>
+        <label class="check-row"><input type="checkbox" name="allow_custom_ads_years" value="true" {% if er and er.allow_custom_ads_years %}checked{% endif %}> Allow Custom ADS Years</label>
+      </div>
+      <button type="submit">{% if er %}Update Foreign Rental{% else %}Add Foreign Rental{% endif %}</button>
+      {% if er %}<a class="btn btn-secondary" href="/setup/real-estate#rentals">Cancel Edit</a>{% endif %}
+    </form>
+  </div>
+</details>
+{% endblock %}

@@ -1,0 +1,82 @@
+# Production Docker Compose stack for self-hosted deployments behind a reverse proxy.
+#
+# Centsibility stores all household data in local SQLite at `/data/app/centsibility.db`
+# (mounted from `${FINANCE_DATA_DIR:-/data/centsibility}/app`).
+#
+# Prerequisites on the host:
+#   1. ${FINANCE_DATA_DIR:-/data/centsibility}/{app,secrets} exists and is owned by 10001:10001
+#   2. Optional: pre-provision secrets/{ui_passphrase_hash.txt,session_secret.txt} (chmod 600),
+#      or let Centsibility initialize them on first run.
+
+services:
+  centsibility:
+    image: ${CENTSIBILITY_IMAGE:-ghcr.io/fishteen-com/centsibility}:${CENTSIBILITY_IMAGE_TAG:-latest}
+    pull_policy: always
+    container_name: centsibility
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${CENTSIBILITY_HOST_PORT:-8091}:8000"
+    environment:
+      - CENTSIBILITY_DB_PATH=${CENTSIBILITY_DB_PATH:-/data/app/centsibility.db}
+      - SECRETS_DIR=/run/secrets
+      - SECURE_COOKIES=${SECURE_COOKIES:-true}
+      # Restrict proxy header trust to your reverse proxy (e.g., NPM LAN/Docker IP), NOT all RFC1918
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      - TRUSTED_ORIGINS=${TRUSTED_ORIGINS:-}
+      - TZ=${TZ:-America/Los_Angeles}
+    volumes:
+      - ${FINANCE_DATA_DIR:-/data/centsibility}/app:/data/app:rw
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
+    secrets:
+      - ui_passphrase_hash
+      - session_secret
+    networks:
+      - finance_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Optional companion service (start only with `--profile actual`)
+  actual-server:
+    profiles: ["actual"]
+    image: docker.io/actualbudget/actual-server:${ACTUAL_SERVER_TAG:-latest}
+    container_name: actual-server
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${ACTUAL_HOST_PORT:-5006}:5006"
+    volumes:
+      - ${FINANCE_DATA_DIR:-/data/centsibility}/actual-data:/data:rw
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    networks:
+      - finance_internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:5006/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  finance_internal:
+    driver: bridge
+
+secrets:
+  ui_passphrase_hash:
+    file: ${FINANCE_DATA_DIR:-/data/centsibility}/secrets/ui_passphrase_hash.txt
+  session_secret:
+    file: ${FINANCE_DATA_DIR:-/data/centsibility}/secrets/session_secret.txt

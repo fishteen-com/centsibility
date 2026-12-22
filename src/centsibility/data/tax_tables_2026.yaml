@@ -1,0 +1,239 @@
+# Reference 2026 US Federal, California FTB, Medicare IRMAA, and ACA FPL tables.
+# All monetary amounts and rates are quoted strings so loaders deserialize strictly to Decimal.
+# Note: Brackets, standard deductions, FPL, and IRMAA tiers are inflation-indexed forward in projections.
+# Statutory unindexed thresholds (NIIT $250k/$200k/$125k, SS $32k/$44k, CA MHSA $1M) stay nominal.
+
+base_year: 2026
+
+federal:
+  early_withdrawal_penalty_rate: "0.10"
+  hsa_nonqualified_penalty_rate: "0.20"
+  niit_rate: "0.038"
+  salt_cap_usd: "40000.00"
+  # OBBBA (2025–2029) SALT cap schedule: $40,000 base in 2025 growing 1%/yr through 2029,
+  # phased down by 30% of MAGI above $500,000 (growing 1%/yr) to $10,000 floor; reverts to
+  # $10,000 in 2030+ (halved for MFS).
+  obbba_salt_base_year: 2025
+  obbba_salt_end_year: 2029
+  obbba_salt_base_cap_usd: "40000.00"
+  obbba_salt_annual_growth_rate: "0.01"
+  obbba_salt_phaseout_start_usd: "500000.00"
+  obbba_salt_phaseout_rate: "0.30"
+  obbba_salt_floor_usd: "10000.00"
+  # OBBBA $6,000 additional senior deduction (2025–2028) per eligible individual age 65+,
+  # available whether taking standard or itemized deductions, phased out at 6% above threshold.
+  obbba_senior_start_year: 2025
+  obbba_senior_end_year: 2028
+  obbba_senior_deduction_each: "6000.00"
+  obbba_senior_phaseout_rate: "0.06"
+  filing_statuses:
+    mfj:
+      standard_deduction: "32200.00"
+      senior_65_deduction_each: "1650.00"
+      obbba_senior_phaseout_start: "150000.00"
+      capital_loss_ordinary_limit: "3000.00"
+      niit_threshold: "250000.00"
+      ss_provisional_tier1: "32000.00"
+      ss_provisional_tier2: "44000.00"
+      ordinary_brackets:
+        - { up_to: "24800.00", rate: "0.10" }
+        - { up_to: "100800.00", rate: "0.12" }
+        - { up_to: "211400.00", rate: "0.22" }
+        - { up_to: "403550.00", rate: "0.24" }
+        - { up_to: "512450.00", rate: "0.32" }
+        - { up_to: "768700.00", rate: "0.35" }
+        - { up_to: null, rate: "0.37" }
+      ltcg_brackets:
+        - { up_to: "98900.00", rate: "0.00" }
+        - { up_to: "613700.00", rate: "0.15" }
+        - { up_to: null, rate: "0.20" }
+    single:
+      standard_deduction: "16100.00"
+      senior_65_deduction_each: "2050.00"
+      obbba_senior_phaseout_start: "75000.00"
+      capital_loss_ordinary_limit: "3000.00"
+      niit_threshold: "200000.00"
+      ss_provisional_tier1: "25000.00"
+      ss_provisional_tier2: "34000.00"
+      ordinary_brackets:
+        - { up_to: "12400.00", rate: "0.10" }
+        - { up_to: "50400.00", rate: "0.12" }
+        - { up_to: "105700.00", rate: "0.22" }
+        - { up_to: "201775.00", rate: "0.24" }
+        - { up_to: "256225.00", rate: "0.32" }
+        - { up_to: "640600.00", rate: "0.35" }
+        - { up_to: null, rate: "0.37" }
+      ltcg_brackets:
+        - { up_to: "49450.00", rate: "0.00" }
+        - { up_to: "545500.00", rate: "0.15" }
+        - { up_to: null, rate: "0.20" }
+    hoh:
+      standard_deduction: "24150.00"
+      senior_65_deduction_each: "2050.00"
+      obbba_senior_phaseout_start: "75000.00"
+      capital_loss_ordinary_limit: "3000.00"
+      niit_threshold: "200000.00"
+      ss_provisional_tier1: "25000.00"
+      ss_provisional_tier2: "34000.00"
+      ordinary_brackets:
+        - { up_to: "17700.00", rate: "0.10" }
+        - { up_to: "67450.00", rate: "0.12" }
+        - { up_to: "105700.00", rate: "0.22" }
+        - { up_to: "201750.00", rate: "0.24" }
+        - { up_to: "256200.00", rate: "0.32" }
+        - { up_to: "640600.00", rate: "0.35" }
+        - { up_to: null, rate: "0.37" }
+      ltcg_brackets:
+        - { up_to: "66200.00", rate: "0.00" }
+        - { up_to: "579600.00", rate: "0.15" }
+        - { up_to: null, rate: "0.20" }
+    mfs:
+      standard_deduction: "16100.00"
+      senior_65_deduction_each: "1650.00"
+      obbba_senior_phaseout_start: null
+      capital_loss_ordinary_limit: "1500.00"
+      niit_threshold: "125000.00"
+      ss_provisional_tier1: "0.00"
+      ss_provisional_tier2: "0.00"
+      ordinary_brackets:
+        - { up_to: "12400.00", rate: "0.10" }
+        - { up_to: "50400.00", rate: "0.12" }
+        - { up_to: "105700.00", rate: "0.22" }
+        - { up_to: "201775.00", rate: "0.24" }
+        - { up_to: "256225.00", rate: "0.32" }
+        - { up_to: "384350.00", rate: "0.35" }
+        - { up_to: null, rate: "0.37" }
+      ltcg_brackets:
+        - { up_to: "49450.00", rate: "0.00" }
+        - { up_to: "306850.00", rate: "0.15" }
+        - { up_to: null, rate: "0.20" }
+
+california:
+  early_withdrawal_penalty_rate: "0.025"
+  mhsa_threshold: "1000000.00"        # Unindexed 1% Mental Health Services Tax > $1,000,000
+  mhsa_rate: "0.01"
+  treasury_etf_min_exempt_pct: "0.50" # FTB requires >=50% US federal obligations at quarter-ends
+  exemption_credit_phaseout_step_usd: "2500.00"
+  exemption_credit_phaseout_step_mfs_usd: "1250.00"
+  exemption_credit_phaseout_reduction_per_step: "6.00"
+  filing_statuses:
+    mfj:
+      standard_deduction: "11412.00"
+      personal_exemption_credit_base: "306.00"
+      personal_exemption_count: 2
+      senior_exemption_credit_each: "153.00"
+      exemption_phaseout_threshold: "505208.00"
+      ordinary_brackets:
+        - { up_to: "22158.00", rate: "0.010" }
+        - { up_to: "52528.00", rate: "0.020" }
+        - { up_to: "82904.00", rate: "0.040" }
+        - { up_to: "115084.00", rate: "0.060" }
+        - { up_to: "145448.00", rate: "0.080" }
+        - { up_to: "742958.00", rate: "0.093" }
+        - { up_to: "891542.00", rate: "0.103" }
+        - { up_to: "1485906.00", rate: "0.113" }
+        - { up_to: null, rate: "0.123" }
+    single:
+      standard_deduction: "5706.00"
+      personal_exemption_credit_base: "153.00"
+      personal_exemption_count: 1
+      senior_exemption_credit_each: "153.00"
+      exemption_phaseout_threshold: "252603.00"
+      ordinary_brackets:
+        - { up_to: "11079.00", rate: "0.010" }
+        - { up_to: "26264.00", rate: "0.020" }
+        - { up_to: "41452.00", rate: "0.040" }
+        - { up_to: "57542.00", rate: "0.060" }
+        - { up_to: "72724.00", rate: "0.080" }
+        - { up_to: "371479.00", rate: "0.093" }
+        - { up_to: "445771.00", rate: "0.103" }
+        - { up_to: "742953.00", rate: "0.113" }
+        - { up_to: null, rate: "0.123" }
+    hoh:
+      standard_deduction: "11412.00"
+      personal_exemption_credit_base: "153.00"
+      personal_exemption_count: 1
+      senior_exemption_credit_each: "153.00"
+      exemption_phaseout_threshold: "378910.00"
+      ordinary_brackets:
+        - { up_to: "22173.00", rate: "0.010" }
+        - { up_to: "52530.00", rate: "0.020" }
+        - { up_to: "67716.00", rate: "0.040" }
+        - { up_to: "83805.00", rate: "0.060" }
+        - { up_to: "98990.00", rate: "0.080" }
+        - { up_to: "505208.00", rate: "0.093" }
+        - { up_to: "606251.00", rate: "0.103" }
+        - { up_to: "1010417.00", rate: "0.113" }
+        - { up_to: null, rate: "0.123" }
+    mfs:
+      standard_deduction: "5706.00"
+      personal_exemption_credit_base: "153.00"
+      personal_exemption_count: 1
+      senior_exemption_credit_each: "153.00"
+      exemption_phaseout_threshold: "252603.00"
+      ordinary_brackets:
+        - { up_to: "11079.00", rate: "0.010" }
+        - { up_to: "26264.00", rate: "0.020" }
+        - { up_to: "41452.00", rate: "0.040" }
+        - { up_to: "57542.00", rate: "0.060" }
+        - { up_to: "72724.00", rate: "0.080" }
+        - { up_to: "371479.00", rate: "0.093" }
+        - { up_to: "445771.00", rate: "0.103" }
+        - { up_to: "742953.00", rate: "0.113" }
+        - { up_to: null, rate: "0.123" }
+
+medicare_irmaa:
+  part_b_base_monthly_per_person: "202.90"
+  filing_statuses:
+    mfj:
+      tiers:
+        - { up_to: "218000.00", part_b_monthly: "0.00", part_d_monthly: "0.00" }
+        - { up_to: "274000.00", part_b_monthly: "81.20", part_d_monthly: "14.50" }
+        - { up_to: "342000.00", part_b_monthly: "202.90", part_d_monthly: "37.50" }
+        - { up_to: "410000.00", part_b_monthly: "324.60", part_d_monthly: "60.40" }
+        - { up_to: "750000.00", part_b_monthly: "446.30", part_d_monthly: "83.30" }
+        - { up_to: null, part_b_monthly: "487.00", part_d_monthly: "91.00" }
+    single:
+      tiers:
+        - { up_to: "109000.00", part_b_monthly: "0.00", part_d_monthly: "0.00" }
+        - { up_to: "137000.00", part_b_monthly: "81.20", part_d_monthly: "14.50" }
+        - { up_to: "171000.00", part_b_monthly: "202.90", part_d_monthly: "37.50" }
+        - { up_to: "205000.00", part_b_monthly: "324.60", part_d_monthly: "60.40" }
+        - { up_to: "500000.00", part_b_monthly: "446.30", part_d_monthly: "83.30" }
+        - { up_to: null, part_b_monthly: "487.00", part_d_monthly: "91.00" }
+    hoh:
+      tiers:
+        - { up_to: "109000.00", part_b_monthly: "0.00", part_d_monthly: "0.00" }
+        - { up_to: "137000.00", part_b_monthly: "81.20", part_d_monthly: "14.50" }
+        - { up_to: "171000.00", part_b_monthly: "202.90", part_d_monthly: "37.50" }
+        - { up_to: "205000.00", part_b_monthly: "324.60", part_d_monthly: "60.40" }
+        - { up_to: "500000.00", part_b_monthly: "446.30", part_d_monthly: "83.30" }
+        - { up_to: null, part_b_monthly: "487.00", part_d_monthly: "91.00" }
+    mfs:
+      tiers:
+        - { up_to: "109000.00", part_b_monthly: "0.00", part_d_monthly: "0.00" }
+        - { up_to: "391000.00", part_b_monthly: "446.30", part_d_monthly: "83.30" }
+        - { up_to: null, part_b_monthly: "487.00", part_d_monthly: "91.00" }
+
+aca_fpl:
+  # 2025 HHS Federal Poverty Level (48 contiguous states + DC) used for 2026 ACA plan year
+  base_1_person: "15650.00"
+  per_additional_person: "5500.00"
+  medi_cal_fpl_threshold: "1.38"
+  subsidy_cliff_fpl: "4.00"
+  # Post-2025 statutory applicable percentage schedule (IRS Rev. Proc. indexed for 2026)
+  statutory_bands:
+    - { min_fpl: "0.00", max_fpl: "1.33", start_pct: "0.0210", end_pct: "0.0210" }
+    - { min_fpl: "1.33", max_fpl: "1.50", start_pct: "0.0314", end_pct: "0.0419" }
+    - { min_fpl: "1.50", max_fpl: "2.00", start_pct: "0.0419", end_pct: "0.0660" }
+    - { min_fpl: "2.00", max_fpl: "2.50", start_pct: "0.0660", end_pct: "0.0844" }
+    - { min_fpl: "2.50", max_fpl: "3.00", start_pct: "0.0844", end_pct: "0.0996" }
+    - { min_fpl: "3.00", max_fpl: "4.00", start_pct: "0.0996", end_pct: "0.0996" }
+  # Enhanced IRA 8.5% cap schedule (sensitivity toggle if Congress restores cap)
+  enhanced_bands:
+    - { min_fpl: "0.00", max_fpl: "1.50", start_pct: "0.0000", end_pct: "0.0000" }
+    - { min_fpl: "1.50", max_fpl: "2.00", start_pct: "0.0000", end_pct: "0.0200" }
+    - { min_fpl: "2.00", max_fpl: "2.50", start_pct: "0.0200", end_pct: "0.0400" }
+    - { min_fpl: "2.50", max_fpl: "3.00", start_pct: "0.0400", end_pct: "0.0600" }
+    - { min_fpl: "3.00", max_fpl: "4.00", start_pct: "0.0600", end_pct: "0.0850" }
+    - { min_fpl: "4.00", max_fpl: null, start_pct: "0.0850", end_pct: "0.0850" }

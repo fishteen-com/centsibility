@@ -1,0 +1,80 @@
+# Declarative bank & credit-card CSV format registry for Centsibility.
+#
+# Community contributors can add new bank/card CSV formats here without touching Python.
+# Self-hosters can also point CENTSIBILITY_BANK_FORMATS_YAML at a local YAML file
+# to add or override formats.
+
+version: 1
+
+formats:
+  - id: ally
+    label: "Ally Bank Checking / Savings"
+    source_bank: "ally"
+    account_kind: "bank"
+    default_account: "Ally Bank"
+    required_headers: ["date", "time", "amount", "type", "description"]
+    date_col: "date"
+    description_col: "description"
+    amount_col: "amount"
+    positive_is_spend: false
+    notes: "Ally Bank CSV export (negative = withdrawal, positive = deposit)."
+
+  - id: us_bank
+    label: "U.S. Bank Checking / Credit Card"
+    source_bank: "us_bank"
+    account_kind: "bank"
+    default_account: "U.S. Bank"
+    required_headers: ["date", "transaction", "name", "memo", "amount"]
+    date_col: "date"
+    description_col: "name"
+    amount_col: "amount"
+    positive_is_spend: false
+    notes: "U.S. Bank CSV export."
+
+  - id: schwab_bank
+    label: "Charles Schwab Bank Checking"
+    source_bank: "schwab_bank"
+    account_kind: "bank"
+    default_account: "Schwab Checking"
+    required_headers: ["date", "status", "type", "checknumber", "description", "withdrawal", "deposit"]
+    date_col: "date"
+    description_col: "description"
+    debit_col: "withdrawal"
+    credit_col: "deposit"
+    notes: "Charles Schwab High Yield Investor Checking CSV export."
+
+  - id: fidelity_card
+    label: "Fidelity Rewards Visa"
+    source_bank: "fidelity_card"
+    account_kind: "credit_card"
+    default_account: "Fidelity Visa"
+    required_headers: ["date", "transaction", "name", "memo", "amount"]
+    date_col: "date"
+    description_col: "name"
+    amount_col: "amount"
+    positive_is_spend: false
+    notes: "Elan / Fidelity Rewards Visa CSV export."
+
+  - id: mercury
+    label: "Mercury Checking"
+    source_bank: "mercury"
+    account_kind: "bank"
+    default_account: "Mercury"
+    required_headers: ["date (utc)", "description", "amount", "status", "bank description"]
+    date_col: "date (utc)"
+    description_col: "description"
+    amount_col: "amount"
+    positive_is_spend: false
+    notes: "Mercury Checking CSV export."
+
+  - id: sofi
+    label: "SoFi Checking / Savings"
+    source_bank: "sofi"
+    account_kind: "bank"
+    default_account: "SoFi"
+    required_headers: ["date", "description", "type", "amount", "current balance"]
+    date_col: "date"
+    description_col: "description"
+    amount_col: "amount"
+    positive_is_spend: false
+    notes: "SoFi Checking/Savings CSV export."

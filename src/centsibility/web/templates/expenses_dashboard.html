@@ -1,0 +1,467 @@
+{% extends "base.html" %}
+{% block title %}Spending Overview — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>
+    Spending Overview
+    {% if has_data %}
+    <span class="badge {% if summary.is_partial_year %}badge-info{% else %}badge-ok{% endif %}">
+      {% if summary.is_partial_year %}{{ selected_year }} YTD ({{ summary.months_covered }}/12 mo){% else %}{{ selected_year }} Full Year{% endif %}
+    </span>
+    {% endif %}
+  </h1>
+  <div class="dash-header-actions">
+    {% if has_data %}
+    <form method="get" action="/expenses" class="inline" data-auto-submit="select">
+      <select name="year" aria-label="Select spending year">
+        {% for yr in years %}
+        <option value="{{ yr }}" {% if yr == selected_year %}selected{% endif %}>{{ yr }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="secondary small js-auto-hide">View</button>
+    </form>
+    <a class="btn btn-secondary btn-small" href="/setup/spending?seed_year={{ selected_year }}">Sync to Retirement Budget →</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/import">Import Statement</a>
+    <a class="btn btn-small" href="/expenses/export/summary.xlsx?year={{ selected_year }}">Export .xlsx</a>
+    {% else %}
+    <a class="btn btn-small" href="/expenses/import">Import First Statement →</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if not has_data %}
+<div class="card">
+  <h2>Start Tracking Your Actual Spending</h2>
+  <p class="muted">
+    Import bank and credit-card CSVs to automatically categorize expenses, detect credit-card
+    double-counting, track trips, and compare your real spending against your retirement budget.
+  </p>
+  <div class="actions">
+    <a class="btn" href="/expenses/import">Upload Bank or Card CSV</a>
+    <a class="btn btn-secondary" href="/expenses/categories">Review Categories</a>
+  </div>
+</div>
+{% else %}
+
+<!-- SECTION 1: CURRENT STATE -->
+<div id="spend-current-state" class="dash-section-label">
+  <span>Current State</span>
+  <span>{{ selected_year }} Actuals ({{ summary.min_date }} → {{ summary.max_date }})</span>
+</div>
+
+<div class="dash-kpi-grid">
+  <div class="kpi-card kpi-card-primary">
+    <div class="kpi-label">
+      <span>Total Spend (Fixed + Flexible)</span>
+      {% if yoy_delta_pct is not none %}
+      <span class="badge {% if yoy_delta_pct <= 0 %}badge-ok{% else %}badge-err{% endif %}">{{ yoy_delta_pct | pct(signed=True) }} YoY</span>
+      {% endif %}
+    </div>
+    <div class="kpi-value">{{ sub_conf.net_annual_usd | money }}</div>
+    <div class="kpi-sub">{{ conf_monthly | money }}/mo avg · {{ plural(sub_conf.tx_count, 'txn') }}</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Fixed vs. Flexible</span></div>
+    <div class="kpi-value">{{ sub_fixed.net_annual_usd | money }}</div>
+    <div class="kpi-sub">
+      Fixed {{ fixed_share | pct }} · Flexible {{ sub_disc.net_annual_usd | money }} ({{ disc_share | pct }})
+      {% if sub_maybe.net_annual_usd > 0 %} · Maybe {{ sub_maybe.net_annual_usd | money }}{% endif %}
+    </div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">
+      <span>Non-Housing vs. Retirement Budget</span>
+      {% if budget_delta_monthly is not none %}
+      <span class="badge {% if budget_delta_monthly <= 0 %}badge-ok{% else %}badge-err{% endif %}">
+        {% if budget_delta_monthly <= 0 %}Under Budget{% else %}Over Budget{% endif %}
+      </span>
+      {% endif %}
+    </div>
+    <div class="kpi-value">{{ non_housing_monthly | money }}/mo</div>
+    <div class="kpi-sub">
+      {% if budget_monthly is not none %}
+      Plan budget {{ budget_monthly | money }}/mo ({{ budget_delta_monthly | money(signed=True) }}/mo)
+      {% else %}
+      <a href="/setup/spending?seed_year={{ selected_year }}">Set retirement budget →</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Income &amp; Inflows</span></div>
+    <div class="kpi-value gain">{{ summary.total_deposits_annual_usd | money }}</div>
+    <div class="kpi-sub">
+      Net vs. Spend: <strong class="{% if net_cash_flow >= 0 %}gain{% else %}loss{% endif %}">{{ net_cash_flow | money(signed=True) }}</strong>
+    </div>
+  </div>
+</div>
+
+<div class="dash-two-col">
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Monthly Spending Trend ({{ selected_year }})</h2>
+      <a href="/expenses/summary?year={{ selected_year }}">Annual Report →</a>
+    </div>
+    <svg class="spend-chart-svg" viewBox="0 0 600 185" role="img" aria-label="Monthly spending stacked bar chart">
+      {% for tk in monthly_chart.y_ticks %}
+      <line x1="48" y1="{{ tk.y }}" x2="588" y2="{{ tk.y }}" class="mc-grid" />
+      <text x="44" y="{{ tk.y + 3 }}" text-anchor="end" class="mc-axis-label">{{ tk.label }}</text>
+      {% endfor %}
+      {% for b in monthly_chart.bars %}
+      {% if b.f_h > 0 %}
+      <rect x="{{ b.x }}" y="{{ b.f_y }}" width="{{ b.bar_w }}" height="{{ b.f_h }}" class="seg-roth">
+        <title>{{ b.label }} Fixed: {{ b.fixed_usd | money }}</title>
+      </rect>
+      {% endif %}
+      {% if b.d_h > 0 %}
+      <rect x="{{ b.x }}" y="{{ b.d_y }}" width="{{ b.bar_w }}" height="{{ b.d_h }}" class="seg-taxable">
+        <title>{{ b.label }} Flexible: {{ b.disc_usd | money }}</title>
+      </rect>
+      {% endif %}
+      {% if b.mb_h > 0 %}
+      <rect x="{{ b.x }}" y="{{ b.mb_y }}" width="{{ b.bar_w }}" height="{{ b.mb_h }}" class="seg-home">
+        <title>{{ b.label }} Maybe: {{ b.maybe_usd | money }}</title>
+      </rect>
+      {% endif %}
+      <text x="{{ b.label_x }}" y="172" text-anchor="middle" class="mc-axis-label">{{ b.label }}</text>
+      {% endfor %}
+      {% if monthly_chart.budget_line_y is not none %}
+      <line x1="48" y1="{{ monthly_chart.budget_line_y }}" x2="588" y2="{{ monthly_chart.budget_line_y }}" class="spend-budget-line" />
+      {% endif %}
+      <line x1="48" y1="155" x2="588" y2="155" class="mc-axis" />
+    </svg>
+    <div class="mc-legend">
+      <span><span class="swatch seg-roth"></span>Fixed</span>
+      <span><span class="swatch seg-taxable"></span>Flexible</span>
+      <span><span class="swatch seg-home"></span>Maybe</span>
+      {% if monthly_chart.budget_monthly_usd %}
+      <span><span class="mc-legend-dot mc-dot-p10"></span>Plan Budget ({{ monthly_chart.budget_monthly_usd | money }}/mo)</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Top Category Groups ({{ selected_year }})</h2>
+      <a href="/expenses/categories">Categories →</a>
+    </div>
+    {% if cat_slices %}
+    <svg class="stacked-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+      {% for s in cat_slices %}
+      <rect x="{{ s.bar_x }}" y="0" width="{{ s.bar_width }}" height="8" class="{{ s.color_class }}">
+        <title>{{ s.label }}: {{ s.amount_usd | money }} ({{ s.pct | pct }})</title>
+      </rect>
+      {% endfor %}
+    </svg>
+    <table class="compact-table">
+      <tbody>
+        {% for s in cat_slices %}
+        <tr>
+          <td>
+            <span class="swatch {{ s.color_class }}"></span>
+            {% if not s.is_other %}
+            <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Confirmed&amp;expense_type={{ s.label | urlencode }}"><strong>{{ s.label }}</strong></a>
+            {% else %}
+            <strong>{{ s.label }}</strong>
+            {% endif %}
+          </td>
+          <td class="num">{{ s.amount_usd | money }}</td>
+          <td class="num muted">{{ s.monthly_usd | money }}/mo</td>
+          <td class="num muted">{{ s.pct | pct }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted m-0">Categorize withdrawals to see top spending groups.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- SECTION 2: NEXT STEPS (ACTION INBOX) -->
+<details id="flex-pacing" class="section-card" {% if pacing_report and pacing_report.rows %}open{% endif %}>
+  <summary>
+    <span>Flex Budget — Monthly Pacing &amp; Sinking Funds ({{ pacing_report.month_label }})</span>
+    {% if pacing_report.rows %}
+    <span class="badge badge-info">{{ pacing_report.total_actual_usd | money }} / {{ pacing_report.total_target_usd | money }}</span>
+    {% else %}
+    <span class="badge badge-muted">Optional</span>
+    {% endif %}
+  </summary>
+  <div class="section-body">
+    {% if pacing_report.rows %}
+    <div class="table-wrap mb-075">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Bucket / Category</th>
+            <th>Pacing ({{ pacing_report.month_label }})</th>
+            <th class="num">Actual</th>
+            <th class="num">Target /mo</th>
+            <th class="num">Remaining</th>
+            <th class="num">YTD Rollover</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pr in pacing_report.rows %}
+          <tr>
+            <td>
+              <strong>{{ pr.label }}</strong>
+              {% if pr.rollover_enabled %}<span class="badge badge-info">Rollover</span>{% endif %}
+            </td>
+            <td>
+              <svg class="pacing-bar-svg" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{{ pr.label }} {{ pr.pct_used }}% used">
+                <rect x="0" y="0" width="100" height="8" rx="4" class="pacing-track" />
+                <rect x="0" y="0" width="{{ pr.bar_width_pct }}" height="8" rx="4" class="pacing-fill-{{ pr.status_tone }}" />
+              </svg>
+            </td>
+            <td class="num">{{ pr.month_actual_usd | money }}</td>
+            <td class="num muted">{{ pr.monthly_target_usd | money }}</td>
+            <td class="num {% if pr.remaining_usd >= 0 %}gain{% else %}loss{% endif %}"><strong>{{ pr.remaining_usd | money(signed=True) }}</strong></td>
+            <td class="num {% if pr.rollover_enabled %}{% if pr.ytd_rollover_balance_usd >= 0 %}gain{% else %}loss{% endif %}{% else %}muted{% endif %}">
+              {% if pr.rollover_enabled %}{{ pr.ytd_rollover_balance_usd | money(signed=True) }}{% else %}—{% endif %}
+            </td>
+            <td>
+              <form method="post" action="/expenses/budget-targets/delete" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <input type="hidden" name="category_key" value="{{ pr.category_key }}">
+                <input type="hidden" name="year" value="{{ selected_year }}">
+                <button type="submit" class="secondary small">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted mb-075">
+      Set monthly targets for <strong>Fixed</strong>, <strong>Flexible</strong>, or individual categories
+      (with optional sinking-fund rollover for irregular bills like Travel or Car Maintenance).
+    </p>
+    {% endif %}
+
+    <form method="post" action="/expenses/budget-targets/save" class="row m-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="year" value="{{ selected_year }}">
+      <label>Bucket or Category
+        <select name="category_key" required>
+          <option value="">— Select —</option>
+          <option value="__fixed__">Fixed (All Fixed Categories)</option>
+          <option value="__flexible__">Flexible (All Flexible Categories)</option>
+          {% for cname in pacing_category_options %}
+          <option value="{{ cname }}">{{ cname }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Monthly Target (USD)
+        <input type="text" name="monthly_target_usd" placeholder="e.g. 1500.00" required>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" name="rollover_enabled" value="true">
+        Rollover sinking fund
+      </label>
+      <button type="submit" class="small">Save Target</button>
+    </form>
+  </div>
+</details>
+
+<div id="spend-next-steps" class="dash-section-label">
+  <span>Next Steps</span>
+  <span>Review &amp; Data Hygiene</span>
+</div>
+
+<div class="action-grid">
+  <div class="action-card {% if summary.unreviewed_withdrawal_count > 0 %}tone-action{% else %}tone-ok{% endif %}">
+    <div class="action-card-top">
+      <span class="action-title">1. Needs Review Queue</span>
+      {% if summary.unreviewed_withdrawal_count > 0 %}
+      <span class="badge badge-err">{{ summary.unreviewed_withdrawal_count }} Left</span>
+      {% else %}
+      <span class="badge badge-ok">Caught Up</span>
+      {% endif %}
+    </div>
+    {% if summary.unreviewed_withdrawal_count > 0 %}
+    <div class="action-metric loss">{{ sub_unrev.net_annual_usd | money }}</div>
+    <div class="action-body">
+      {{ plural(summary.unreviewed_withdrawal_count, 'outflow') }} in {{ selected_year }} still need a category &amp; spend bucket.
+    </div>
+    <div class="action-footer">
+      <span class="muted">Quick Review available</span>
+      <a class="action-link" href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Unreviewed">Review Now →</a>
+    </div>
+    {% else %}
+    <div class="action-metric gain">0 Needs Review</div>
+    <div class="action-body">All {{ selected_year }} outflows have been categorized and assigned a spend bucket.</div>
+    <div class="action-footer">
+      <span class="muted">Clean ledger</span>
+      <a class="action-link" href="/expenses/transactions?year={{ selected_year }}">Browse Transactions →</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="action-card {% if dc_for_year %}tone-warn{% else %}tone-ok{% endif %}">
+    <div class="action-card-top">
+      <span class="action-title">2. CC Double-Count Guard</span>
+      {% if dc_for_year %}
+      <span class="badge badge-warn">{{ dc_for_year.flagged_count }} Flagged</span>
+      {% else %}
+      <span class="badge badge-ok">Clean</span>
+      {% endif %}
+    </div>
+    {% if dc_for_year %}
+    <div class="action-metric">{{ dc_for_year.flagged_total_usd | money }}</div>
+    <div class="action-body">
+      {{ plural(dc_for_year.flagged_count, 'checking CC autopay') }} overlapped imported card statements
+      {% if dc_for_year.flagged_issuers %}({{ dc_for_year.flagged_issuers | join(', ') }}){% endif %}.
+    </div>
+    <div class="action-footer">
+      <span class="muted">Prevent double-counting</span>
+      <a class="action-link" href="/expenses/transactions?year={{ selected_year }}&amp;eligible=FlaggedDoubleCount">Resolve CC Payments →</a>
+    </div>
+    {% else %}
+    <div class="action-metric gain">No Overlaps</div>
+    <div class="action-body">No unexcluded checking credit-card autopays conflict with imported card statements in {{ selected_year }}.</div>
+    <div class="action-footer">
+      <span class="muted">Zero double-counting</span>
+      <a class="action-link" href="/expenses/import">Manage Rules →</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="action-card {% if lagging_accounts or pending_trip_rows > 0 %}tone-action{% else %}tone-ok{% endif %}">
+    <div class="action-card-top">
+      <span class="action-title">3. Statement Freshness &amp; Trips</span>
+      {% if lagging_accounts %}
+      <span class="badge">{{ plural(lagging_accounts | length, 'lagging acct') }}</span>
+      {% elif pending_trip_rows > 0 %}
+      <span class="badge badge-info">{{ plural(pending_trip_rows, 'trip row') }}</span>
+      {% else %}
+      <span class="badge badge-ok">Up to Date</span>
+      {% endif %}
+    </div>
+    {% if lagging_accounts %}
+    <div class="action-metric">{{ lagging_accounts[0].account }}</div>
+    <div class="action-body">
+      Last imported <strong>{{ lagging_accounts[0].max_date }}</strong> ({{ lagging_accounts[0].lag_days }}d behind latest statement).
+      {% if lagging_accounts | length > 1 %}+ {{ lagging_accounts | length - 1 }} more account(s).{% endif %}
+    </div>
+    <div class="action-footer">
+      <span class="muted">Upload latest CSV</span>
+      <a class="action-link" href="/expenses/import">Import Statements →</a>
+    </div>
+    {% elif pending_trip_rows > 0 %}
+    <div class="action-metric">{{ plural(pending_trip_rows, 'candidate') }}</div>
+    <div class="action-body">
+      Untagged on-trip charges found across {{ plural(trip_count, 'trip') }} in {{ selected_year }}.
+    </div>
+    <div class="action-footer">
+      <span class="muted">Keep local dining clean</span>
+      <a class="action-link" href="/expenses/trips">Review Trips →</a>
+    </div>
+    {% else %}
+    <div class="action-metric gain">Synced</div>
+    <div class="action-body">
+      All imported accounts are aligned through {{ summary.max_date }}{% if trip_count > 0 %}; {{ plural(trip_count, 'trip') }} tagged ({{ total_trip_spend | money }}){% endif %}.
+    </div>
+    <div class="action-footer">
+      <span class="muted">Trips &amp; statements healthy</span>
+      <a class="action-link" href="/expenses/trips">View Trips →</a>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- SECTION 3: WHERE YOUR MONEY GOES -->
+<div id="spend-merchants" class="dash-section-label">
+  <span>Where Your Money Goes</span>
+  <span>Top Merchants &amp; Outliers</span>
+</div>
+
+<div class="dash-two-col">
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Top Merchants ({{ selected_year }})</h2>
+      <a href="/expenses/transactions?year={{ selected_year }}&amp;sort=amount&amp;dir=desc">All Transactions →</a>
+    </div>
+    {% if top_merchants %}
+    <table class="compact-table">
+      <thead><tr><th>Merchant / Description</th><th class="num">Txns</th><th class="num">Total</th></tr></thead>
+      <tbody>
+        {% for m in top_merchants %}
+        <tr>
+          <td><a href="/expenses/transactions?year={{ selected_year }}&amp;q={{ m.name[:20] | urlencode }}"><strong>{{ m.name }}</strong></a></td>
+          <td class="num muted">{{ m.tx_count }}</td>
+          <td class="num"><strong>{{ m.total_usd | money }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted m-0">No confirmed merchant charges yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Largest Single Charges ({{ selected_year }})</h2>
+      <a href="/expenses/trips">Trips ({{ trip_count }} · {{ total_trip_spend | money }}) →</a>
+    </div>
+    {% if top_charges %}
+    <table class="compact-table">
+      <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        {% for t in top_charges %}
+        <tr>
+          <td class="muted">{{ t.tx_date }}</td>
+          <td><strong>{{ t.description[:34] }}</strong></td>
+          <td class="muted">{{ t.expense_type or '—' }}</td>
+          <td class="num"><strong>{{ t.withdrawals_usd | money }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted m-0">No confirmed withdrawals yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- SECTION 4: MULTI-YEAR OUTLOOK -->
+{% if yoy_confirmed_row and yoy_years | length > 1 %}
+<div id="spend-yoy" class="dash-section-label">
+  <span>Multi-Year Trend</span>
+  <span>Confirmed Spend (Annualized for YTD)</span>
+</div>
+<div class="health-grid">
+  {% for yr in yoy_years %}
+  {% set c = yoy_confirmed_row.cells[yr] %}
+  <a class="health-card" href="/expenses/summary?year={{ yr }}">
+    <div class="muted">{{ yr }}{% if yoy_months[yr] < 12 %} ({{ yoy_months[yr] }}/12 mo Ann.){% endif %}</div>
+    <div class="health-stat">{{ c.annual_usd | money }}</div>
+    <div class="kpi-sub">{{ c.monthly_usd | money }}/mo avg</div>
+  </a>
+  {% endfor %}
+  <a class="health-card" href="/expenses/yoy">
+    <div class="muted">Year-over-Year Change</div>
+    <div class="health-stat {% if yoy_confirmed_row.yoy_delta_pct is not none and yoy_confirmed_row.yoy_delta_pct > 0 %}loss{% else %}gain{% endif %}">
+      {% if yoy_confirmed_row.yoy_delta_pct is not none %}{{ yoy_confirmed_row.yoy_delta_pct | pct(signed=True) }}{% else %}—{% endif %}
+    </div>
+    <div class="kpi-sub">Multi-yr avg: {{ yoy_confirmed_row.avg_monthly_usd | money }}/mo</div>
+  </a>
+</div>
+{% endif %}
+
+<div class="dash-footer">
+  <span>Spending Analyzer (Standalone SQLite) · Latest data: {{ summary.max_date }}</span>
+  <span>
+    <a href="/expenses/import">Import &amp; Rules</a> ·
+    <a href="/expenses/categories">Categories</a> ·
+    <a href="/setup/spending?seed_year={{ selected_year }}">Seed Retirement Budget</a>
+  </span>
+</div>
+{% endif %}
+{% endblock %}

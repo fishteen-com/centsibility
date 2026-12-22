@@ -1,0 +1,414 @@
+{% extends "base.html" %}
+{% from "_macros.html" import trip_candidate_row %}
+{% block title %}Cash Flow: Trips — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Trips</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions">Transactions</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/summary">Annual Report</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/yoy">Trends (YoY)</a>
+  </div>
+</div>
+
+<p class="muted intro-lead">
+  Define named out-of-town trips with start and end dates, then review and re-tag on-trip
+  <strong>Dining</strong>, <strong>Transport</strong>, <strong>Entertainment</strong>, and
+  <strong>Shopping</strong> charges in one click into <strong>Travel Dining</strong>,
+  <strong>Travel Transport</strong>, <strong>Travel Entertainment</strong>, etc. All
+  <code>Travel *</code> categories automatically roll up under the <strong>Travel</strong>
+  parent group on Annual Summary &amp; Year-over-Year reports while keeping local dining clean.
+</p>
+
+{% if review_report %}
+{% set rtrip = review_report.trip %}
+<div id="trip-review" class="card mb-125 card-accent">
+  <div class="dc-banner-row mb-075">
+    <div>
+      <h2 class="m-0">
+        Trip Review — {{ rtrip.name }}
+        {% if rtrip.location %}<span class="muted">({{ rtrip.location }})</span>{% endif %}
+      </h2>
+      <div class="muted">
+        {{ rtrip.start_date }} to {{ rtrip.end_date }}
+        ({{ plural(review_report.days_count, 'day') }})
+        {% if rtrip.notes %} · {{ rtrip.notes }}{% endif %}
+      </div>
+    </div>
+    <div class="actions m-0">
+      <a class="btn btn-secondary btn-small" href="/expenses/transactions?year=all&amp;trip={{ rtrip.id }}">Tagged Transactions ({{ review_report.already_travel_txs | length }})</a>
+      <a class="btn btn-secondary btn-small" href="/expenses/trips?edit_trip={{ rtrip.id }}#trip-form">Edit Trip</a>
+      <a class="btn btn-secondary btn-small" href="/expenses/trips">Close Review</a>
+    </div>
+  </div>
+
+  <div class="grid mb-1">
+    <div class="card">
+      <div class="muted">Tagged to This Trip</div>
+      <div class="stat">{{ review_report.already_travel_net_usd | money }}</div>
+      <div class="muted">{{ plural(review_report.already_travel_txs | length, 'tagged transaction') }}</div>
+    </div>
+    <div class="card">
+      <div class="muted">Untagged Candidates in Dates</div>
+      <div class="stat">{{ review_report.preselected_total_usd | money }}</div>
+      <div class="muted">{{ plural(review_report.preselected_count, 'suggested row') }}</div>
+    </div>
+    <div class="card">
+      <div class="muted">Tagged Category Breakdown</div>
+      {% if review_report.category_breakdown %}
+      <div class="trip-breakdown-list">
+        {% for cname, camt in review_report.category_breakdown %}
+        <span class="badge badge-info">{{ cname }}: {{ camt | money }}</span>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="muted">None tagged yet</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if review_report.candidates %}
+  <form id="trip-ontrip-form" method="post" action="/expenses/trips/{{ rtrip.id }}/apply">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    {% if review_report.show_all %}
+    <input type="hidden" name="show_all" value="true">
+    {% endif %}
+    <input type="hidden" name="lookback" value="{{ review_report.prebooked_lookback_days }}">
+    {% if review_report.prebooked_search %}
+    <input type="hidden" name="pre_q" value="{{ review_report.prebooked_search }}">
+    {% endif %}
+    <input type="hidden" name="anchor" value="trip-review">
+
+    <div class="trip-review-bar mb-075">
+      <div class="trip-review-bar-left">
+        <span class="badge badge-info" id="trip-selected-count">{{ review_report.preselected_count }} selected</span>
+        <span class="muted">Selected rows will be tagged with <code>{{ review_report.comment_tag }}</code></span>
+      </div>
+      <div class="actions m-0">
+        {% if review_report.show_all %}
+        <a class="btn btn-secondary btn-small" href="/expenses/trips?trip={{ rtrip.id }}#trip-review">Hide Recurring Home Bills</a>
+        {% elif review_report.hidden_recurring_count > 0 %}
+        <a class="btn btn-secondary btn-small" href="/expenses/trips?trip={{ rtrip.id }}&amp;show_all=1#trip-review">Show {{ plural(review_report.hidden_recurring_count, 'Hidden Home/Bill Row') }}</a>
+        {% endif %}
+        <button type="submit" class="small">Apply &amp; Tag Selected</button>
+        <button type="submit" formaction="/expenses/trips/{{ rtrip.id }}/dismiss" class="secondary small">Not This Trip (Dismiss Selected)</button>
+        <button type="submit" formaction="/expenses/trips/{{ rtrip.id }}/dismiss" name="dismiss_all" value="true" class="secondary small">Dismiss All Remaining</button>
+      </div>
+    </div>
+    {% for c in review_report.candidates %}
+    <input type="hidden" name="all_candidate_tx_id" value="{{ c.tx.id }}">
+    {% endfor %}
+
+    <div class="table-wrap mb-075">
+      <table class="sortable compact-table trip-review-table">
+        <thead>
+          <tr>
+            <th data-nosort="1">
+              <input type="checkbox" aria-label="Select all trip candidate rows" data-select-all="trip_tx_id">
+            </th>
+            <th>Date</th>
+            <th>Account</th>
+            <th>Merchant / Statement</th>
+            <th class="num">Amount</th>
+            <th>Current</th>
+            <th data-nosort="1">Travel Category</th>
+            <th data-nosort="1">Spend Bucket</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in review_report.candidates %}
+          {{ trip_candidate_row(c, trip_category_options, eligibility_options, 'trip-custom', mode='ontrip') }}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="actions m-0">
+      <button type="submit" class="small">Apply &amp; Tag Selected</button>
+      <button type="submit" formaction="/expenses/trips/{{ rtrip.id }}/dismiss" class="secondary small">Not This Trip (Dismiss Selected)</button>
+      <button type="submit" formaction="/expenses/trips/{{ rtrip.id }}/dismiss" name="dismiss_all" value="true" class="secondary small">Dismiss All Remaining</button>
+    </div>
+  </form>
+  {% if review_report.dismissed_count > 0 %}
+  <form method="post" action="/expenses/trips/{{ rtrip.id }}/restore-dismissed" class="mt-06">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <span class="muted">{{ plural(review_report.dismissed_count, 'dismissed row') }} hidden.</span>
+    <button type="submit" class="secondary small">Restore Dismissed</button>
+  </form>
+  {% endif %}
+  {% else %}
+  <div class="dc-banner-row mb-075">
+    <p class="muted m-0">
+      No untagged candidate transactions found between <strong>{{ rtrip.start_date }}</strong> and
+      <strong>{{ rtrip.end_date }}</strong>.
+      {% if review_report.hidden_recurring_count > 0 %}
+      ({{ plural(review_report.hidden_recurring_count, 'recurring/fixed home bill') }} hidden.)
+      {% endif %}
+      {% if review_report.dismissed_count > 0 %}
+      ({{ plural(review_report.dismissed_count, 'dismissed row') }} hidden.)
+      {% endif %}
+    </p>
+    <div class="actions m-0">
+      {% if not review_report.show_all and review_report.hidden_recurring_count > 0 %}
+      <a class="btn btn-secondary btn-small" href="/expenses/trips?trip={{ rtrip.id }}&amp;show_all=1#trip-review">Show {{ plural(review_report.hidden_recurring_count, 'Hidden Home/Bill Row') }}</a>
+      {% endif %}
+      {% if review_report.dismissed_count > 0 %}
+      <form method="post" action="/expenses/trips/{{ rtrip.id }}/restore-dismissed" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <button type="submit" class="secondary small">Restore {{ review_report.dismissed_count }} Dismissed</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <details id="trip-prebooked" class="mt-075" open>
+    <summary>
+      Pre-Booked Flights, Hotels &amp; Lodging ({{ plural(review_report.prebooked_candidates | length, 'untagged candidate') }})
+    </summary>
+    <div class="mt-06">
+      <p class="muted mb-075">
+        Finds untagged flights, hotels, Airbnbs, car rentals, tours, and late-posting charges booked
+        before or just after this trip. Rows start <strong>unchecked</strong> so you never mix two
+        trips; once tagged to this trip, they disappear from other trips automatically.
+      </p>
+
+      <form method="get" action="/expenses/trips#trip-prebooked" class="row mb-075" data-auto-submit="select">
+        <input type="hidden" name="trip" value="{{ rtrip.id }}">
+        {% if review_report.show_all %}
+        <input type="hidden" name="show_all" value="1">
+        {% endif %}
+        <label>Lookback Window
+          <select name="lookback">
+            {% for days_val, days_lbl in lookback_choices %}
+            <option value="{{ days_val }}" {% if review_report.prebooked_lookback_days == days_val %}selected{% endif %}>{{ days_lbl }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Search Any Merchant (optional)
+          <input type="text" name="pre_q" value="{{ review_report.prebooked_search }}" placeholder="e.g. AIRBNB, DELTA, TOKYO...">
+        </label>
+        <button type="submit" class="secondary small">Search Window</button>
+        {% if review_report.prebooked_search %}
+        <a class="btn btn-secondary btn-small" href="/expenses/trips?trip={{ rtrip.id }}&amp;lookback={{ review_report.prebooked_lookback_days }}{% if review_report.show_all %}&amp;show_all=1{% endif %}#trip-prebooked">Clear Search</a>
+        {% endif %}
+      </form>
+
+      {% if review_report.prebooked_candidates %}
+      <form id="trip-prebooked-form" method="post" action="/expenses/trips/{{ rtrip.id }}/apply">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        {% if review_report.show_all %}
+        <input type="hidden" name="show_all" value="true">
+        {% endif %}
+        <input type="hidden" name="lookback" value="{{ review_report.prebooked_lookback_days }}">
+        {% if review_report.prebooked_search %}
+        <input type="hidden" name="pre_q" value="{{ review_report.prebooked_search }}">
+        {% endif %}
+        <input type="hidden" name="anchor" value="trip-prebooked">
+
+        <div class="trip-review-bar mb-075">
+          <div class="trip-review-bar-left">
+            <span class="badge badge-info" id="prebooked-selected-count">0 selected</span>
+            <span class="muted">Selected bookings will be tagged with <code>{{ review_report.comment_tag }}</code></span>
+          </div>
+          <div class="actions m-0">
+            <button type="submit" class="small">Tag Selected Pre-Booked Rows</button>
+          </div>
+        </div>
+
+        <div class="table-wrap mb-075">
+          <table class="sortable compact-table trip-review-table">
+            <thead>
+              <tr>
+                <th data-nosort="1">
+                  <input type="checkbox" aria-label="Select all pre-booked rows" data-select-all="trip_tx_id">
+                </th>
+                <th>Booking Date</th>
+                <th>Account</th>
+                <th>Merchant / Statement</th>
+                <th class="num">Amount</th>
+                <th>Current</th>
+                <th data-nosort="1">Travel Category</th>
+                <th data-nosort="1">Spend Bucket</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in review_report.prebooked_candidates %}
+              {{ trip_candidate_row(p, trip_category_options, eligibility_options, 'pre-custom', mode='prebooked') }}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="actions m-0">
+          <button type="submit" class="small">Tag Selected Pre-Booked Rows</button>
+        </div>
+      </form>
+      {% else %}
+      <p class="muted m-0">
+        No untagged pre-booked travel transactions found in the selected lookback window
+        {% if review_report.prebooked_search %}matching <code>{{ review_report.prebooked_search }}</code>{% endif %}.
+        Try expanding the lookback to <strong>12 months</strong> or searching by airline, hotel, or city name.
+      </p>
+      {% endif %}
+    </div>
+  </details>
+
+  {% if review_report.already_travel_txs %}
+  <details class="mt-075" open>
+    <summary>
+      Tagged to This Trip ({{ review_report.already_travel_txs | length }} · {{ review_report.already_travel_net_usd | money }})
+    </summary>
+    <div class="table-wrap mt-06">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Account</th>
+            <th>Description</th>
+            <th>Category</th>
+            <th>Notes</th>
+            <th class="num">Amount</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for atx in review_report.already_travel_txs %}
+          {% set is_ref = atx.deposits_usd > 0 and atx.is_refund_offset %}
+          <tr>
+            <td>{{ atx.tx_date }}</td>
+            <td class="muted">{{ atx.account_name }}</td>
+            <td>{{ atx.description }}</td>
+            <td><span class="badge badge-info">{{ atx.expense_type }}</span></td>
+            <td class="muted">{{ atx.comments }}</td>
+            <td class="num {% if is_ref %}gain{% endif %}">
+              {% if is_ref %}−{{ atx.deposits_usd | money }}{% else %}{{ atx.withdrawals_usd | money }}{% endif %}
+            </td>
+            <td>
+              <form method="post" action="/expenses/trips/{{ rtrip.id }}/untag/{{ atx.id }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                {% if review_report.show_all %}<input type="hidden" name="show_all" value="true">{% endif %}
+                <button type="submit" class="secondary small">Untag</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+
+<div id="saved-trips" class="card mb-125">
+  <h2>Saved Trips</h2>
+  {% if trip_summaries %}
+  <div class="table-wrap">
+    <table class="sortable compact-table trips-table">
+      <thead>
+        <tr>
+          <th>Trip &amp; Dates</th>
+          <th class="num">Trip Spend</th>
+          <th>Review Status</th>
+          <th data-nosort="1">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ts in trip_summaries %}
+        {% set t = ts.trip %}
+        <tr>
+          <td data-sort="{{ t.start_date }}">
+            <div>
+              <strong>{{ t.name }}</strong>
+              {% if t.location %}<span class="muted"> · {{ t.location }}</span>{% endif %}
+            </div>
+            <div class="muted row-note">
+              {{ t.start_date }} → {{ t.end_date }} ({{ plural(ts.days_count, 'day') }})
+              {% if t.notes %} · {{ t.notes }}{% endif %}
+            </div>
+          </td>
+          <td class="num" data-sort="{{ ts.travel_tagged_net_usd }}">
+            <div>
+              <strong>{{ ts.travel_tagged_net_usd | money }}</strong>
+              {% if ts.days_count > 0 and ts.travel_tagged_net_usd > 0 %}
+              <span class="muted row-inline-note">({{ (ts.travel_tagged_net_usd / ts.days_count) | money }}/day)</span>
+              {% endif %}
+            </div>
+            {% if ts.category_breakdown %}
+            <div class="muted row-note">
+              {% for cname, camt in ts.category_breakdown[:3] %}{{ cname }} {{ camt | money }}{% if not loop.last %}, {% endif %}{% endfor %}
+            </div>
+            {% else %}
+            <div class="muted row-note">0 tagged rows</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if ts.pending_candidate_count > 0 %}
+            <span class="badge badge-warn">{{ plural(ts.pending_candidate_count, 'row') }} · {{ ts.pending_candidate_usd | money }}</span>
+            {% elif ts.optional_candidate_count > 0 %}
+            <span class="badge badge-muted">{{ plural(ts.optional_candidate_count, 'optional') }}</span>
+            {% else %}
+            <span class="badge badge-ok">All reviewed</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="trip-actions-wrap">
+              <a class="btn btn-small" href="/expenses/trips?trip={{ t.id }}#trip-review">Review</a>
+              <a class="btn btn-secondary btn-small" href="/expenses/transactions?year=all&amp;trip={{ t.id }}">Txns ({{ ts.travel_tagged_count }})</a>
+              <a class="btn btn-secondary btn-small" href="/expenses/trips?edit_trip={{ t.id }}#trip-form">Edit</a>
+              <form method="post" action="/expenses/trips/{{ t.id }}/delete" class="inline" data-confirm="Delete trip {{ t.name }}? Existing transaction categories will NOT be changed.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <button type="submit" class="danger small">Delete</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted m-0">
+    No trips saved yet. Add your first out-of-town trip below to find and re-tag on-trip meals,
+    rides, and activities into <strong>Travel Dining</strong> / <strong>Travel Transport</strong> /
+    <strong>Travel Entertainment</strong>.
+  </p>
+  {% endif %}
+</div>
+
+<details id="trip-form" class="section-card" {% if editing_trip or not trip_summaries %}open{% endif %}>
+  <summary><span>{% if editing_trip %}Edit Trip — {{ editing_trip.name }}{% else %}+ Add a Trip{% endif %}</span></summary>
+  <div class="section-body">
+  <form method="post" action="/expenses/trips/save">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    {% if editing_trip %}
+    <input type="hidden" name="trip_id" value="{{ editing_trip.id }}">
+    {% endif %}
+    <div class="form-grid">
+      <label>Trip Name
+        <input type="text" name="name" value="{{ editing_trip.name if editing_trip else '' }}" placeholder="e.g. NYC Weekend, Japan 2026" required>
+      </label>
+      <label>Destination / City (optional)
+        <input type="text" name="location" value="{{ editing_trip.location if editing_trip else '' }}" placeholder="e.g. New York, NY">
+      </label>
+      <label>Start Date
+        <input type="date" name="start_date" value="{{ editing_trip.start_date if editing_trip else '' }}" required>
+      </label>
+      <label>End Date
+        <input type="date" name="end_date" value="{{ editing_trip.end_date if editing_trip else '' }}" required>
+      </label>
+      <label>Notes (optional)
+        <input type="text" name="notes" value="{{ editing_trip.notes if editing_trip else '' }}" placeholder="Optional trip details">
+      </label>
+    </div>
+    <div class="actions mt-06">
+      <button type="submit">{% if editing_trip %}Update Trip{% else %}Save Trip &amp; Review Transactions{% endif %}</button>
+      {% if editing_trip %}
+      <a class="btn btn-secondary" href="/expenses/trips">Cancel</a>
+      {% endif %}
+    </div>
+  </form>
+  </div>
+</details>
+{% endblock %}

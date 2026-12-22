@@ -1,0 +1,139 @@
+# Declarative brokerage tax-lot CSV format registry for Centsibility.
+#
+# Community contributors can add new brokerages here without editing Python code.
+# Column names are matched case-insensitively after collapsing whitespace and
+# stripping punctuation/BOM. Self-hosters can also point CENTSIBILITY_BROKERAGE_FORMATS_YAML
+# at a local YAML file to add or override formats.
+
+version: 1
+
+default_date_formats:
+  - "%b-%d-%Y"   # Fidelity: Mar-15-2019
+  - "%m/%d/%Y"   # Vanguard / Schwab / E*TRADE / Merrill: 04/12/2018
+  - "%Y-%m-%d"   # Canonical / IBKR ISO: 2024-02-29
+  - "%Y%m%d"     # IBKR Flex compact: 20240229
+  - "%b %d, %Y"  # Alternate broker export: Mar 15, 2019
+  - "%b %d %Y"   # Alternate broker export: Mar 15 2019
+  - "%B %d, %Y"  # Full month name: March 15, 2019
+  - "%m-%d-%Y"   # Hyphenated numeric: 03-15-2019
+  - "%b/%d/%Y"   # Slashed month name: Mar/15/2019
+
+default_lot_number_columns:
+  - "lot number"
+  - "lot id"
+  - "tax lot id"
+  - "lot #"
+  - "lot_number"
+  - "lot_id"
+  - "open lot id"
+
+formats:
+  - id: fidelity
+    label: "Fidelity"
+    notes: "Supports per-position Tax Lots CSV (with ticker banner) and multi-symbol exports."
+    columns:
+      symbol: ["symbol", "ticker"]
+      acquired: ["acquired", "date acquired", "acquired date"]
+      quantity: ["quantity", "shares"]
+      basis: ["cost basis total", "cost basis"]
+      value: ["current value", "market value"]
+      avg_cost: ["average cost basis", "cost basis per share"]
+
+  - id: vanguard
+    label: "Vanguard"
+    notes: "Vanguard Cost Basis / Unrealized Gains & Losses CSV."
+    columns:
+      symbol: ["symbol", "ticker"]
+      acquired: ["acquired date", "date acquired", "acquired"]
+      quantity: ["quantity", "shares"]
+      basis: ["total cost", "cost basis", "cost basis total"]
+      value: ["current value", "market value"]
+      avg_cost: ["cost per share", "average cost"]
+
+  - id: schwab
+    label: "Charles Schwab"
+    notes: "Schwab Lot Details CSV (auto-detects ticker from Schwab banner)."
+    columns:
+      symbol: ["symbol", "ticker"]
+      acquired: ["open date", "acquired date", "acquired"]
+      quantity: ["quantity", "shares"]
+      basis: ["cost basis", "cost basis total", "total cost"]
+      value: ["market value", "current value"]
+      avg_cost: ["cost/share", "cost per share"]
+
+  - id: etrade
+    label: "E*TRADE"
+    notes: "E*TRADE Gains & Losses / Open Tax Lots CSV."
+    columns:
+      symbol: ["symbol", "ticker", "security"]
+      acquired: ["date acquired", "acquired date", "purchase date", "open date"]
+      quantity: ["quantity", "qty", "shares"]
+      basis: ["total cost", "cost basis", "adjusted cost basis", "total cost basis"]
+      value: ["market value", "current value", "total value"]
+      avg_cost: ["price paid", "unit cost", "cost per share", "average cost"]
+
+  - id: ibkr
+    label: "Interactive Brokers (IBKR)"
+    notes: "IBKR Open Positions / Flex Query Tax Lots CSV."
+    columns:
+      symbol: ["symbol", "ticker", "underlying symbol"]
+      acquired: ["opendatetime", "open date", "date/time", "acquired date", "trade date"]
+      quantity: ["quantity", "position", "shares"]
+      basis: ["cost basis money", "cost basis", "costbasis", "basis"]
+      value: ["position value", "market value", "value", "fifo pnl unrealized"]
+      avg_cost: ["cost basis price", "cost price", "open price"]
+
+  - id: merrill
+    label: "Merrill Edge"
+    notes: "Merrill Edge Unrealized Gain/Loss Tax Lots CSV."
+    columns:
+      symbol: ["symbol", "ticker", "cusip/symbol"]
+      acquired: ["acquisition date", "date acquired", "acquired date", "open date"]
+      quantity: ["quantity", "shares", "qty"]
+      basis: ["cost basis", "total cost basis", "adjusted cost basis", "total cost"]
+      value: ["market value", "current value", "value"]
+      avg_cost: ["unit cost", "cost per share", "avg cost"]
+
+  - id: morgan_stanley
+    label: "Morgan Stanley / Shareworks"
+    notes: "Morgan Stanley at Work / StockPlan Connect / Shareworks lots CSV."
+    columns:
+      symbol: ["symbol", "ticker", "security symbol"]
+      acquired: ["vest date", "purchase date", "acquisition date", "date acquired", "acquired"]
+      quantity: ["shares", "quantity", "vested shares", "current shares"]
+      basis: ["total cost basis", "cost basis", "total cost", "adjusted cost basis"]
+      value: ["market value", "current value", "total value"]
+      avg_cost: ["cost basis per share", "fmv at vest", "purchase price", "cost per share"]
+
+  - id: robinhood
+    label: "Robinhood"
+    notes: "Robinhood Tax Lots / Account Statement CSV."
+    columns:
+      symbol: ["symbol", "instrument", "ticker"]
+      acquired: ["date acquired", "acquired date", "purchase date", "activity date"]
+      quantity: ["quantity", "shares"]
+      basis: ["cost basis", "total cost", "cost basis total"]
+      value: ["market value", "current value", "equity"]
+      avg_cost: ["average cost", "cost per share", "price"]
+
+  - id: wealthfront
+    label: "Wealthfront"
+    notes: "Wealthfront Tax Lots / Cost Basis CSV."
+    columns:
+      symbol: ["symbol", "ticker"]
+      acquired: ["purchase date", "acquired date", "date acquired"]
+      quantity: ["shares", "quantity"]
+      basis: ["cost basis", "total cost", "cost basis total"]
+      value: ["market value", "current value"]
+      avg_cost: ["cost per share", "unit cost"]
+
+  - id: canonical
+    label: "Canonical (Generic ISO)"
+    notes: "Centsibility canonical CSV schema (symbol, acquired_date, quantity, cost_basis_total)."
+    columns:
+      symbol: ["symbol", "ticker"]
+      acquired: ["acquired_date", "acquired_on", "acquired"]
+      quantity: ["quantity", "shares"]
+      basis: ["cost_basis_total", "cost_basis"]
+      value: ["current_value", "market_value"]
+      avg_cost: ["avg_cost"]

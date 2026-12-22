@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_macros.html" import import_diff_preview %}
+{% block title %}Setup: Retirement Holdings — Centsibility{% endblock %}
+{% block content %}
+<h1>Set Up — Retirement &amp; Non-Taxable Holdings</h1>
+
+<p class="muted intro-lead">
+  Track ticker &amp; share counts for your IRA, 401(k), Roth, HSA, or Cash/Treasury ETF accounts so
+  <strong>Refresh Live Prices</strong> updates your retirement balances automatically — without
+  affecting taxable capital-gains lots on the Withdrawal Planner.
+</p>
+
+{% if not eligible_accounts %}
+<div class="banner banner-warn">
+  Add at least one IRA, 401(k), Roth, HSA, or Cash/Treasury account under
+  <a href="/setup/accounts">Set Up → Accounts</a> first to track holdings.
+</div>
+{% else %}
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Total Tracked Holdings Value</div>
+    <div class="stat">{{ total_value | money }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Accounts Tracked by Holdings</div>
+    <div class="stat">{{ accounts_tracked_count }} <span class="muted stat-sub">/ {{ eligible_accounts | length }}</span></div>
+  </div>
+  <div class="card">
+    <div class="muted">Unique Tickers</div>
+    <div class="stat">{{ unique_tickers_count }}</div>
+  </div>
+</div>
+
+{% if import_preview %}
+{{ import_diff_preview(import_preview, csrf_token(request), 'Positions Import Preview — ' ~ import_preview.account_name, '/setup/positions/import/commit', '/setup/positions', include_scope_symbol=False, sync_label='Full Account Snapshot Sync') }}
+{% endif %}
+
+<details id="import-positions" class="section-card" open>
+  <summary><span>Upload Brokerage Positions CSV (Fidelity / Vanguard / Schwab / Generic)</span></summary>
+  <div class="section-body">
+    <form method="post" action="/setup/positions/import/preview" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <div class="form-grid">
+        <label>Target Account
+          <select name="account_id" required>
+            {% for a in eligible_accounts %}
+            <option value="{{ a.id }}" {% if account_filter == a.id %}selected{% endif %}>{{ a.name }} ({{ a.tax_bucket | label }})</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>CSV Account Name / # Filter (optional — useful if Fidelity CSV has multiple accounts)
+          <input type="text" name="csv_account_filter" placeholder="e.g. Rollover IRA or X12345678">
+        </label>
+        <label>Positions CSV File <input type="file" name="csv_file" accept=".csv,text/csv" required></label>
+        <label class="check-row"><input type="checkbox" name="remove_missing" value="true"> Full account snapshot sync (remove tickers no longer held in this account)</label>
+      </div>
+      <button type="submit">Preview Positions Import Diff</button>
+    </form>
+  </div>
+</details>
+
+{% set ep = editing %}
+<details id="add-position" class="section-card" {% if ep %}open{% endif %}>
+  <summary><span>{% if ep %}Edit Holding ({{ ep.symbol }}){% else %}Add Individual Holding (Ticker or Manual Fund / No Ticker){% endif %}</span></summary>
+  <div class="section-body">
+    <form method="post" action="/setup/positions/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="position_id" value="{{ ep.id if ep else '' }}">
+      <p class="muted">
+        For public funds/ETFs enter <strong>Ticker + Shares</strong> (live-updated via Yahoo). For
+        401(k) trusts, Stable Value, or funds without a ticker, leave Ticker blank, enter a
+        <strong>Fund / Holding Name</strong> and <strong>Current Market Value</strong> (Shares optional).
+      </p>
+      <div class="form-grid">
+        <label>Account
+          <select name="account_id" required>
+            {% for a in eligible_accounts %}
+            <option value="{{ a.id }}" {% if (ep and ep.account_id == a.id) or (not ep and account_filter == a.id) %}selected{% endif %}>{{ a.name }} ({{ a.tax_bucket | label }})</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Ticker Symbol (optional) <input type="text" name="symbol" placeholder="e.g. FXAIX, VTI, SPAXX (blank if no ticker)" value="{{ ep.symbol if ep else '' }}"></label>
+        <label>Fund / Holding Name (if no ticker) <input type="text" name="holding_label" placeholder="e.g. Target 2050 CIT or Stable Value"></label>
+        <label>Shares / Quantity (optional if value given) <input type="text" name="quantity" placeholder="e.g. 1250.5 (defaults to 1)" value="{{ ep.quantity if ep else '' }}"></label>
+        <label>Current Price/Share (optional — Yahoo updates public tickers) <input type="text" name="current_price_usd" placeholder="e.g. 185.40 (or 1.00 for cash)" value="{{ ep.current_price_usd if ep and ep.current_price_usd is not none else '' }}"></label>
+        <label>Current Market Value (USD, required if no price) <input type="text" name="current_value_usd" placeholder="e.g. 125000 (or auto from shares × price)" value="{{ ep.current_value_usd if ep else '' }}"></label>
+      </div>
+      <button type="submit">{% if ep %}Update Holding{% else %}Save Holding{% endif %}</button>
+      {% if ep %}<a class="btn btn-secondary" href="/setup/positions">Cancel Edit</a>{% endif %}
+    </form>
+  </div>
+</details>
+
+<div class="actions">
+  <form method="get" action="/setup/positions" class="inline" data-auto-submit="select">
+    <select name="account_id">
+      <option value="">All Retirement / Non-Taxable Accounts</option>
+      {% for a in eligible_accounts %}
+      <option value="{{ a.id }}" {% if account_filter == a.id %}selected{% endif %}>{{ a.name }} ({{ a.tax_bucket | label }})</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="secondary small js-auto-hide">Filter</button>
+  </form>
+  <form method="post" action="/setup/positions/refresh-prices" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <button type="submit" class="secondary small" {% if not rows %}disabled title="Add at least one holding first"{% endif %}>Refresh Live Ticker Prices (Yahoo)</button>
+  </form>
+</div>
+
+{% if rows %}
+<div id="positions-table" class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Account</th>
+        <th>Bucket</th>
+        <th>Symbol</th>
+        <th class="num">Shares</th>
+        <th class="num">Price</th>
+        <th class="num">Market Value</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in rows %}
+      {% set pos = item.position %}
+      <tr>
+        <td><strong>{{ item.account_name }}</strong></td>
+        <td><span class="badge badge-muted">{{ item.tax_bucket | label }}</span></td>
+        <td><strong>{{ pos.symbol }}</strong></td>
+        <td class="num">{{ pos.quantity }}</td>
+        <td class="num">{% if pos.current_price_usd is not none %}{{ pos.current_price_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num"><strong>{{ pos.current_value_usd | money }}</strong></td>
+        <td>
+          <a class="btn btn-secondary btn-small" href="/setup/positions?edit={{ pos.id }}">Edit</a>
+          <form method="post" action="/setup/positions/{{ pos.id }}/delete" class="inline" data-confirm="Delete holding {{ pos.symbol }} from {{ item.account_name }}?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+            <button type="submit" class="danger small">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="banner">
+  No retirement holdings entered yet. Accounts without holdings continue using their manually entered balance from <a href="/setup/accounts">Set Up → Accounts</a>.
+</div>
+{% endif %}
+
+{% endif %}
+{% endblock %}

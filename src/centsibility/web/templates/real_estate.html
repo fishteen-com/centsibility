@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% from "_glossary.html" import col_tip, column_guide %}
+{% block title %}Real Estate Planning Hub — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Real Estate Portfolio, Mortgages &amp; Rentals</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/setup/real-estate">Edit Properties &amp; Loans</a>
+  </div>
+</div>
+
+{% if bundle.error %}
+<div class="banner banner-warn">{{ bundle.error }}</div>
+{% elif not property_cards %}
+<div class="card">
+  <h2 class="m-0">No Real Estate Configured</h2>
+  <p class="muted mt-03 mb-075">
+    Renting or haven't added properties yet? You can add a primary residence, vacation home,
+    US domestic rental, foreign rental, or land — with fixed mortgages, ARMs, or HELOCs — under
+    <a href="/setup/real-estate">Set Up → Real Estate</a>.
+  </p>
+</div>
+{% else %}
+
+<div class="dash-kpi-grid">
+  <div class="kpi-card kpi-card-primary">
+    <div class="kpi-label"><span>Total Real Estate Equity</span></div>
+    <div class="kpi-value">{{ totals.equity_usd | money }}</div>
+    <div class="kpi-sub">{{ plural(property_cards | length, 'property', 'properties') }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Total Market Value</span></div>
+    <div class="kpi-value">{{ totals.value_usd | money }}</div>
+    <div class="kpi-sub">Across all configured properties</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Total Mortgage &amp; HELOC Debt</span></div>
+    <div class="kpi-value">{{ totals.debt_usd | money }}</div>
+    <div class="kpi-sub">Combined principal remaining</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Est. Monthly Housing / Loans</span></div>
+    <div class="kpi-value">{{ totals.monthly_debt_service_usd | money }}</div>
+    <div class="kpi-sub">Combined monthly loan payments</div>
+  </div>
+</div>
+
+<div id="property-overview" class="dash-section-label">
+  <span>Property Portfolio Overview</span>
+  <span>All Property Types</span>
+</div>
+<div class="prop-grid">
+  {% for pc in property_cards %}
+  <div class="prop-card">
+    <div class="prop-card-head">
+      <span class="prop-card-title">{{ pc.name }}</span>
+      <span class="badge badge-info">{{ pc.type_label }}</span>
+    </div>
+    <div class="muted">{{ pc.location }}</div>
+    <table class="compact-table">
+      <tbody>
+        <tr><td>Market Value</td><td class="num"><strong>{{ pc.value_usd | money }}</strong></td></tr>
+        <tr><td>Total Debt</td><td class="num">{{ pc.debt_usd | money }}</td></tr>
+        <tr class="row-total"><td>Net Equity</td><td class="num gain">{{ pc.equity_usd | money }}</td></tr>
+        {% if pc.monthly_payment_usd > 0 %}
+        <tr><td>Monthly Loan P&amp;I / HELOC</td><td class="num">{{ pc.monthly_payment_usd | money }}/mo</td></tr>
+        {% endif %}
+        {% if pc.planned_sale_year %}
+        <tr><td>Planned Sale Year</td><td class="num">{{ pc.planned_sale_year }}</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+    {% if pc.note %}
+    <div class="muted row-note">{{ pc.note }}</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{% if bundle.mortgage_comparison %}
+<div id="mortgage-payoff" class="dash-section-label">
+  <span>Mortgage Payoff Analysis — Keep vs. Pay Off Early</span>
+  <span><a href="/mortgage">Standalone View →</a></span>
+</div>
+
+{% if housing_summary and housing_summary.primary.enabled and housing_summary.primary.is_arm and housing_summary.primary.arm_reset_date %}
+<div class="banner banner-warn">
+  <strong>ARM Rate Reset Modeled:</strong>
+  Resets on <strong>{{ housing_summary.primary.arm_reset_date }}</strong>
+  from <strong>{{ bundle.config.primary_residence_ca.mortgage.interest_rate_annual | pct }}</strong>
+  to modeled post-reset rate <strong>{{ housing_summary.primary.arm_post_reset_rate_annual | pct }}</strong>
+  {% if housing_summary.primary.arm_est_post_reset_pi_monthly_usd is not none %}
+  (projected P&amp;I moves from <strong>{{ housing_summary.primary.mortgage_pi_monthly_usd | money }}/mo</strong>
+  to <strong>{{ housing_summary.primary.arm_est_post_reset_pi_monthly_usd | money }}/mo</strong>).
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Scenario</th>
+        <th class="num">{{ col_tip('payoff-tax', 'Payoff-Yr Extra Tax + ACA', 'Additional Federal + State tax and lost ACA subsidy triggered in the payoff year by liquidating assets to pay off the loan.') }}</th>
+        <th class="num">{{ col_tip('post-sav', 'Annual Post-Payoff Savings', 'Reduction in annual housing cash outflow once principal & interest payments drop to $0.') }}</th>
+        <th class="num">ACA Cliff Years</th>
+        <th class="num">Ending Portfolio</th>
+        <th class="num">Ending Net Worth</th>
+        <th class="num">{{ col_tip('nw-delta', 'Net Worth Delta vs. Keep', 'Ending Net Worth of the early payoff scenario minus keeping the scheduled mortgage.') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set km = bundle.mortgage_comparison.keep_mortgage %}
+      <tr>
+        <td><strong>{{ km.label }}</strong></td>
+        <td class="num">{{ km.payoff_year_extra_tax_and_aca_usd | money }}</td>
+        <td class="num">{{ km.post_payoff_annual_housing_savings_usd | money }}</td>
+        <td class="num">{{ km.years_with_aca_cliff }}</td>
+        <td class="num">{{ km.ending_portfolio_usd | money }}</td>
+        <td class="num">{{ km.ending_net_worth_usd | money }}</td>
+        <td class="num muted">Baseline</td>
+      </tr>
+      {% for sc in bundle.mortgage_comparison.early_payoff_scenarios %}
+      <tr>
+        <td>{{ sc.label }}</td>
+        <td class="num loss">{{ sc.payoff_year_extra_tax_and_aca_usd | money }}</td>
+        <td class="num gain">{{ sc.post_payoff_annual_housing_savings_usd | money }}</td>
+        <td class="num">{{ sc.years_with_aca_cliff }}</td>
+        <td class="num">{{ sc.ending_portfolio_usd | money }}</td>
+        <td class="num">{{ sc.ending_net_worth_usd | money }}</td>
+        <td class="num {% if sc.net_worth_delta_vs_keep_usd >= 0 %}gain{% else %}loss{% endif %}">
+          {{ sc.net_worth_delta_vs_keep_usd | money(signed=True) }}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if has_any_rentals and bundle.deterministic %}
+<div id="rental-schedule" class="dash-section-label">
+  <span>Rental Cash Flow &amp; Schedule E Tax Projection</span>
+  <span>{% if has_foreign_rentals %}<a href="/foreign-rental">Foreign Rental Detail →</a>{% else %}US Rental (27.5-yr MACRS){% endif %}</span>
+</div>
+
+<div class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Year</th>
+        <th class="num">Net Cash Flow (USD)</th>
+        <th class="num">Sched E Fed</th>
+        <th class="num">Sched E {{ state_code }}</th>
+        <th class="num">PAL Carryfwd Fed</th>
+        <th class="num">PAL Carryfwd {{ state_code }}</th>
+        {% if has_foreign_rentals %}
+        <th class="num">IRC §988 FX G/L</th>
+        <th>Status</th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in bundle.deterministic.rows %}
+      <tr>
+        <td>{{ r.year }}</td>
+        <td class="num">{{ r.foreign_rental_net_cf_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_sched_e_fed_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_sched_e_ca_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_pal_fed_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_pal_ca_usd | money }}</td>
+        {% if has_foreign_rentals %}
+        <td class="num {% if r.sec988_fx_gain_loss_usd > 0 %}gain{% elif r.sec988_fx_gain_loss_usd < 0 %}loss{% endif %}">
+          {{ r.sec988_fx_gain_loss_usd | money(signed=True) }}
+        </td>
+        <td>
+          {% if r.sec988_warnings %}
+          <span class="badge" title="{{ r.sec988_warnings | join(' | ') }}">§988</span>
+          {% else %}—{% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{{ column_guide([
+  {'key': 'payoff-tax', 'label': 'Payoff-Yr Extra Tax + ACA', 'desc': 'Incremental Federal + State taxes and ACA premium impact in the payoff year caused by liquidating portfolio assets.'},
+  {'key': 'post-sav', 'label': 'Annual Post-Payoff Savings', 'desc': 'Annual cash flow freed once loan P&I payments end (property tax, insurance, and maintenance continue).'},
+  {'key': 'nw-delta', 'label': 'Net Worth Delta vs. Keep', 'desc': 'Positive means paying off early beats keeping the loan; negative means keeping lower-rate debt invested wins.'}
+]) }}
+{% endif %}
+{% endblock %}

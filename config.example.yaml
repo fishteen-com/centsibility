@@ -1,0 +1,285 @@
+# Synthetic MFJ template configuration (safe to commit; contains fake data only).
+# Copy to ${FINANCE_DATA_DIR}/config.yaml and replace with your real figures.
+# IMPORTANT: Quote all decimal numbers (e.g., "0.025", "3200.00") so YAML preserves exact Decimal precision.
+
+schema_version: 1
+
+household:
+  filing_status: mfj
+  state: CA
+  ca_rating_area: 7
+  household_size: 2
+  members:
+    - id: primary
+      birth_date: "1982-05-15"
+      retirement_date: "2034-06-01"
+      life_expectancy_age: 95
+      social_security:
+        claiming_age: 70
+        pia_monthly_usd: "3200.00"
+        eligible: true
+      form_8606_nondeductible_basis_usd: "0.00"
+    - id: spouse
+      birth_date: "1984-09-20"
+      retirement_date: "2034-06-01"
+      life_expectancy_age: 95
+      social_security:
+        claiming_age: 67
+        pia_monthly_usd: "2400.00"
+        eligible: true
+      form_8606_nondeductible_basis_usd: "0.00"
+
+actual_budget:
+  sync_id: "00000000-0000-0000-0000-000000000001"
+  currency: USD
+  e2ee_secret_name: actual_e2ee_us
+  trailing_windows_months: [12, 24, 36]
+  default_window_months: 24
+  guardrail_drift_alert_pct: "0.05"
+
+spending_categories:
+  default_behavior: discretionary_ongoing
+  rules:
+    - match_group: "Housing"
+      match_category: "Mortgage P&I"
+      behavior: managed_by_real_estate
+    - match_group: "Housing"
+      match_category: "Property Tax"
+      behavior: managed_by_real_estate
+    - match_group: "Living Essentials"
+      behavior: essential_ongoing
+      inflation_curve: cpi
+    - match_group: "Healthcare"
+      behavior: essential_ongoing
+      inflation_curve: healthcare_cpi
+    - match_group: "Travel & Dining"
+      behavior: discretionary_ongoing
+      inflation_curve: cpi
+    - match_category: "Work Commute"
+      behavior: ends_at_retirement
+    - match_category: "Childcare / Tuition"
+      behavior: ends_on_date
+      end_date: "2036-06-01"
+
+accounts:
+  - id: treasury_buffer
+    name: "US Treasury Buffer"
+    actual_account_name: "US Treasury Buffer"
+    owner_id: primary
+    tax_bucket: cash_treasury
+    ca_treasury_exempt_pct: "0.98"
+    asset_class_weights:
+      cash_treasury: "1.00"
+
+  - id: taxable_fidelity
+    name: "Joint Taxable Brokerage (Fidelity)"
+    actual_account_name: "Taxable Fidelity"
+    owner_id: primary
+    tax_bucket: taxable_brokerage
+    brokerage_format: fidelity
+    lot_csv_glob: "fidelity_lots_*.csv"
+    lot_selection_strategy: high_basis_first
+    dividend_yield: "0.017"
+    qualified_dividend_ratio: "0.85"
+    asset_class_weights:
+      us_equity: "0.70"
+      intl_equity: "0.30"
+
+  - id: taxable_vanguard
+    name: "Joint Taxable Brokerage (Vanguard)"
+    actual_account_name: "Taxable Vanguard"
+    owner_id: primary
+    tax_bucket: taxable_brokerage
+    brokerage_format: vanguard
+    lot_csv_glob: "vanguard_lots_*.csv"
+    lot_selection_strategy: high_basis_first
+    dividend_yield: "0.018"
+    qualified_dividend_ratio: "0.85"
+    asset_class_weights:
+      us_equity: "0.60"
+      intl_equity: "0.20"
+      bonds: "0.20"
+
+  - id: taxable_schwab
+    name: "Taxable Brokerage (Schwab)"
+    actual_account_name: "Taxable Schwab"
+    owner_id: spouse
+    tax_bucket: taxable_brokerage
+    brokerage_format: schwab
+    lot_csv_glob: "schwab_lots_*.csv"
+    lot_selection_strategy: high_basis_first
+    dividend_yield: "0.020"
+    qualified_dividend_ratio: "0.80"
+    asset_class_weights:
+      us_equity: "0.50"
+      bonds: "0.50"
+
+  - id: trad_401k_primary
+    name: "Primary 401(k)"
+    actual_account_name: "401k Primary"
+    owner_id: primary
+    tax_bucket: traditional_401k
+    rule_of_55_eligible: true
+    asset_class_weights:
+      us_equity: "0.70"
+      bonds: "0.30"
+
+  - id: trad_ira_spouse
+    name: "Spouse Traditional IRA"
+    actual_account_name: "Trad IRA Spouse"
+    owner_id: spouse
+    tax_bucket: traditional_ira
+    asset_class_weights:
+      us_equity: "0.65"
+      bonds: "0.35"
+
+  - id: roth_ira_primary
+    name: "Primary Roth IRA"
+    actual_account_name: "Roth IRA Primary"
+    owner_id: primary
+    tax_bucket: roth_ira
+    original_contributions_usd: "68000.00"
+    conversion_cohorts:
+      - tax_year: 2024
+        taxable_converted_usd: "30000.00"
+        nontaxable_converted_usd: "0.00"
+      - tax_year: 2025
+        taxable_converted_usd: "35000.00"
+        nontaxable_converted_usd: "0.00"
+    asset_class_weights:
+      us_equity: "0.85"
+      intl_equity: "0.15"
+
+  - id: hsa_primary
+    name: "Primary HSA (CA Non-Conforming)"
+    actual_account_name: "HSA Primary"
+    owner_id: primary
+    tax_bucket: hsa
+    ca_hsa_cost_basis_usd: "42000.00"
+    dividend_yield: "0.018"
+    annual_turnover_gain_rate: "0.010"
+    unreimbursed_medical_receipts_usd: "4500.00"
+    asset_class_weights:
+      us_equity: "0.80"
+      bonds: "0.20"
+
+primary_residence_ca:
+  enabled: true
+  purchase_date: "2020-07-01"
+  purchase_price_usd: "1100000.00"
+  current_market_value_usd: "1350000.00"
+  mortgage:
+    original_principal_usd: "880000.00"
+    current_balance_usd: "745000.00"
+    interest_rate_annual: "0.03125"
+    monthly_pi_usd: "3769.70"
+    payoff_date: "2050-07-01"
+    origination_date: "2020-07-01"
+    fed_deductible_debt_cap_usd: "750000.00"
+    ca_deductible_debt_cap_usd: "1000000.00"
+  property_tax:
+    current_assessed_value_usd: "1190650.00"
+    base_tax_rate: "0.0110"
+    prop13_annual_cap: "0.02"
+    fixed_parcel_assessments_usd: "1450.00"
+    assessments_inflation_curve: cpi
+  insurance_and_maintenance:
+    annual_insurance_usd: "3600.00"
+    annual_maintenance_usd: "9500.00"
+    inflation_spread_over_cpi: "0.015"
+  payoff_comparison:
+    enabled: true
+    candidate_payoff_dates: ["2034-01-01", "2034-07-01"]
+    funding_source_priority: [cash_treasury, taxable_brokerage]
+
+foreign_rental_properties:
+  - id: foreign_rental_1
+    name: "Synthetic Foreign Rental Apartment"
+    country_code: PT
+    native_currency: EUR
+    placed_in_service_date: "2021-03-01"
+    depreciation_years_federal: 30
+    depreciation_years_california: 40
+    purchase_price_native: "350000.00"
+    land_value_pct: "0.25"
+    closing_costs_capitalized_native: "18000.00"
+    acquisition_fx_usd_per_native: "1.1900"
+    capital_improvements:
+      - date: "2023-06-01"
+        amount_native: "12000.00"
+        fx_usd_per_native: "1.0800"
+    mortgage:
+      currency: EUR
+      origination_date: "2021-03-01"
+      origination_fx_usd_per_native: "1.1900"
+      original_principal_native: "245000.00"
+      current_balance_native: "212000.00"
+      interest_rate_annual: "0.0320"
+      monthly_pi_native: "1185.00"
+      payoff_date: "2046-03-01"
+      sec988_warning_threshold_usd: "500.00"
+    operations:
+      monthly_gross_rent_native: "1850.00"
+      vacancy_rate: "0.05"
+      annual_opex_native: "3800.00"
+      rent_inflation_native: "0.025"
+      opex_inflation_native: "0.030"
+      foreign_income_tax_effective_rate: "0.25"
+    carryforwards_initial:
+      federal_pal_suspended_usd: "0.00"
+      california_pal_suspended_usd: "0.00"
+      federal_ftc_carryforward_usd: "0.00"
+    fx_assumptions:
+      spot_usd_per_native: "1.0800"
+      annual_drift: "0.00"
+      annual_volatility: "0.08"
+
+aca_covered_ca:
+  enabled: true
+  benchmark_silver_monthly_age40_usd: "540.00"
+  medical_inflation_spread_over_cpi: "0.020"
+  enhanced_8_5_cap_enabled: false
+  target_fpl_ceiling_pct: "3.90"
+  csr_enabled: true
+  estimated_oop_by_csr_tier_usd:
+    csr_94: "1200.00"
+    csr_87: "2800.00"
+    csr_73: "5400.00"
+    silver_standard: "8200.00"
+
+retirement_strategy:
+  withdrawal_order:
+    pre_59_5_magi_fill: [taxable_gains, roth_conversion]
+    pre_59_5_zero_magi_cash: [cash_treasury, taxable_basis, roth_contributions, seasoned_roth_conversions]
+    post_59_5_priority: [rmd_mandatory, cash_treasury, taxable_brokerage, traditional, roth, hsa]
+  enable_roth_conversion_ladder: true
+  roth_ladder_target_years_ahead: 5
+  roth_ladder_max_marginal_fed_rate: "0.12"
+  enable_rule_of_55: false
+  enable_72t_sepp: false
+  sepp_method: fixed_amortization
+  guardrails:
+    method: guyton_klinger
+    initial_withdrawal_rate: "0.040"
+    upper_guardrail_factor: "1.20"
+    lower_guardrail_factor: "0.80"
+    adjustment_pct: "0.10"
+    respect_essential_floor: true
+
+simulation_assumptions:
+  start_year: 2027
+  cpi_annual: "0.025"
+  expected_returns_nominal:
+    us_equity: "0.075"
+    intl_equity: "0.070"
+    bonds: "0.042"
+    cash_treasury: "0.035"
+  monte_carlo:
+    paths: 10000
+    seed: 42
+    enable_fx_volatility: true
+    volatilities:
+      us_equity: "0.16"
+      intl_equity: "0.18"
+      bonds: "0.06"
+      cpi: "0.015"

@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% from "_glossary.html" import col_tip, column_guide %}
+{% block title %}Backtest & Monte Carlo — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>1871+ Shiller Historical Backtest &amp; 10,000-Path Monte Carlo</h1>
+  {% if bundle.deterministic %}
+  <div class="dash-header-actions">
+    {% if bundle.computed_at_utc %}
+    <span class="muted">Computed {{ bundle.computed_at_utc }}</span>
+    {% endif %}
+    <a class="btn btn-secondary btn-small" href="/simulations?rerun=1">Re-run Simulation</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="banner">
+  <strong>Housing &amp; Home Equity in Simulations:</strong> Non-housing spending inflates with simulated/historical
+  CPI, while primary residence debt service (including any ARM reset &amp; HELOC payoff) follows its exact
+  nominal schedule with <strong>0% extra CPI inflation</strong>. Use the <strong>Sell Primary Home</strong>
+  what-if below to test selling in a chosen year (applying selling costs, mortgage/HELOC payoff, IRC §121
+  exclusion, and replacement housing).
+</div>
+
+<form method="post" action="/scenarios/update" class="row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+  <input type="hidden" name="next_path" value="/simulations">
+  {% if has_foreign_rental %}
+  <label>
+    Foreign Rental FX Volatility (MC)
+    <select name="fx_volatility">
+      <option value="true" {% if scenario.fx_volatility %}selected{% endif %}>Enabled (GBM FX Volatility)</option>
+      <option value="false" {% if not scenario.fx_volatility %}selected{% endif %}>Disabled (Deterministic FX)</option>
+    </select>
+  </label>
+  {% endif %}
+  <label>
+    Sell Primary Home Year (What-If)
+    <input type="number" name="sell_home_year" min="2026" max="2070" value="{{ scenario.sell_home_year or '' }}" placeholder="Keep home">
+  </label>
+  <label>
+    Post-Sale Housing ($/mo, today's $)
+    <input type="text" name="post_sale_monthly_housing_usd" value="{{ scenario.post_sale_monthly_housing_usd if scenario.post_sale_monthly_housing_usd else '' }}" placeholder="e.g. 4500">
+  </label>
+  <label>
+    Selling Costs (%)
+    <input type="text" name="selling_cost_pct" value="{{ scenario.selling_cost_pct | pct_input }}" placeholder="6">
+  </label>
+  <button type="submit">Update Simulations</button>
+</form>
+
+{% if bundle.error %}
+<div class="banner banner-warn">{{ bundle.error }}</div>
+{% elif not bundle.deterministic %}
+<div class="banner banner-warn">Complete your plan setup on the <a href="/">Dashboard</a> to run Shiller backtests and Monte Carlo simulations.</div>
+{% else %}
+<div class="grid">
+  <div class="card">
+    <div class="muted">{{ col_tip('shiller-succ', 'Shiller 1871+ Success (' ~ bundle.shiller.cohort_count ~ ' cohorts)', 'Share of historical 30-year rolling cohorts since 1871 that ended with portfolio > $0 under Guyton-Klinger guardrails.') }}</div>
+    <div class="stat">{{ bundle.shiller.success_rate | pct }}</div>
+    <div class="muted">Worst cohort: {{ bundle.shiller.worst_cohort.start_year }}–{{ bundle.shiller.worst_cohort.end_year }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">{{ col_tip('mc-succ', 'MC Success (' ~ bundle.monte_carlo.paths ~ ' paths)', 'Percentage of correlated Monte Carlo paths surviving with investable portfolio > $0 at horizon end.') }}</div>
+    <div class="stat">{{ bundle.monte_carlo.success_rate | pct }}</div>
+    <div class="muted">{% if bundle.monte_carlo.sell_home_year %}Selling home in {{ bundle.monte_carlo.sell_home_year }} (est. net {{ bundle.monte_carlo.est_home_sale_net_proceeds_usd | money }}){% else %}Keeping primary home{% endif %}</div>
+  </div>
+  <div class="card">
+    <div class="muted">{{ col_tip('mc-p50-port', 'MC Median Portfolio (Real)', '50th-percentile ending investable financial portfolio expressed in today\'s inflation-adjusted dollars.') }}</div>
+    <div class="stat gain">{{ bundle.monte_carlo.p50_ending_real_usd | money }}</div>
+    <div class="muted">P10 Real: {{ bundle.monte_carlo.p10_ending_real_usd | money }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">{{ col_tip('mc-p50-he', 'MC Median Home Equity (Real)', '50th-percentile ending primary residence equity (market value minus mortgage & HELOC) in today\'s dollars.') }}</div>
+    <div class="stat">{{ bundle.monte_carlo.p50_ending_real_home_equity_usd | money }}</div>
+    <div class="muted">Total Real Net Worth: <strong>{{ bundle.monte_carlo.p50_ending_real_net_worth_usd | money }}</strong></div>
+  </div>
+  {% if has_foreign_rental %}
+  <div class="card">
+    <div class="muted">{{ col_tip('fx-std', 'Foreign Rental USD CF StdDev', 'Standard deviation of final-year foreign rental cash flow in USD across Monte Carlo FX paths.', '/foreign-rental') }}</div>
+    <div class="stat">{{ bundle.monte_carlo.foreign_rental_usd_cf_std_dev | money }}</div>
+  </div>
+  {% endif %}
+</div>
+
+{% if bundle.home_sale_comparison %}
+<h2 id="home-sale-compare">What-If: Keep Primary Home vs. Selling in Different Years (Monte Carlo)</h2>
+<div class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Scenario</th>
+        <th class="num">{{ col_tip('sale-proc', 'Est. Net Sale Proceeds', 'Projected home value at sale year minus selling costs, mortgage & HELOC payoff, and capital gains tax above IRC §121 exclusion.') }}</th>
+        <th class="num">{{ col_tip('sale-tax', 'Est. Cap Gains Tax', 'Estimated Federal + State capital gains tax on home sale gain exceeding the IRC §121 exclusion ($500k MFJ / $250k Single).') }}</th>
+        <th class="num">{{ col_tip('mc-succ', 'MC Success %', 'Portfolio survival rate across Monte Carlo paths for this scenario.') }}</th>
+        <th class="num">{{ col_tip('mc-p10', 'P10 Portfolio (Real)', '10th-percentile (downside) ending financial portfolio in today\'s dollars.') }}</th>
+        <th class="num">{{ col_tip('mc-p50-port', 'P50 Portfolio (Real)', 'Median ending financial portfolio in today\'s dollars.') }}</th>
+        <th class="num">{{ col_tip('mc-p50-he', 'P50 Home Equity (Real)', 'Median ending primary home equity in today\'s dollars ($0 if sold).') }}</th>
+        <th class="num">{{ col_tip('mc-p50-nw', 'P50 Net Worth (Real)', 'Median ending total net worth (Portfolio + Home Equity) in today\'s dollars.') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for hs in bundle.home_sale_comparison %}
+      <tr {% if hs.sell_home_year == scenario.sell_home_year %}class="row-highlight"{% endif %}>
+        <td>
+          <strong>{{ hs.label }}</strong>
+          {% if hs.sell_home_year == scenario.sell_home_year %}<span class="badge badge-ok">Active</span>{% endif %}
+        </td>
+        <td class="num">{% if hs.sell_home_year %}{{ hs.est_sale_net_proceeds_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num">{% if hs.sell_home_year %}{{ hs.est_sale_tax_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num"><strong>{{ hs.success_rate | pct }}</strong></td>
+        <td class="num">{{ hs.p10_ending_real_portfolio_usd | money }}</td>
+        <td class="num">{{ hs.p50_ending_real_portfolio_usd | money }}</td>
+        <td class="num">{{ hs.p50_ending_real_home_equity_usd | money }}</td>
+        <td class="num"><strong>{{ hs.p50_ending_real_net_worth_usd | money }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<h2 id="mc-percentiles">Monte Carlo Real Portfolio &amp; Home Equity Percentiles</h2>
+{% if mc_chart %}
+<div class="mc-chart-wrap">
+  <svg class="mc-chart-svg" viewBox="0 0 720 220" role="img" aria-label="Monte Carlo real portfolio percentile fan chart">
+    {% for tk in mc_chart.y_ticks %}
+    <line x1="64" y1="{{ tk.y }}" x2="704" y2="{{ tk.y }}" class="mc-grid" />
+    <text x="58" y="{{ tk.y + 3 }}" text-anchor="end" class="mc-axis-label">{{ tk.label }}</text>
+    {% endfor %}
+    <polygon points="{{ mc_chart.outer_band }}" class="mc-band-outer" />
+    <polygon points="{{ mc_chart.inner_band }}" class="mc-band-inner" />
+    <polyline points="{{ mc_chart.p90_line }}" class="mc-line-p90" />
+    <polyline points="{{ mc_chart.p10_line }}" class="mc-line-p10" />
+    <polyline points="{{ mc_chart.p50_line }}" class="mc-line-p50" />
+    <line x1="64" y1="192" x2="704" y2="192" class="mc-axis" />
+    <text x="64" y="210" text-anchor="start" class="mc-axis-label">{{ mc_chart.start_year }}</text>
+    <text x="384" y="210" text-anchor="middle" class="mc-axis-label">{{ mc_chart.mid_year }}</text>
+    <text x="704" y="210" text-anchor="end" class="mc-axis-label">{{ mc_chart.end_year }}</text>
+  </svg>
+  <div class="mc-legend">
+    <span><span class="mc-legend-dot mc-dot-p90"></span>P90 Upside (Real)</span>
+    <span><span class="mc-legend-dot mc-dot-p50"></span>P50 Median (Real)</span>
+    <span><span class="mc-legend-dot mc-dot-p10"></span>P10 Downside (Real)</span>
+    <span><span class="mc-legend-dot mc-dot-band"></span>P25–P75 Interquartile Band</span>
+  </div>
+</div>
+{% endif %}
+<div class="table-wrap">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Year</th>
+        <th class="num">{{ col_tip('mc-p10', 'P10 (Real)', '10th-percentile investable portfolio in today\'s dollars (90% of simulated paths end above this).') }}</th>
+        <th class="num">P25 (Real)</th>
+        <th class="num">{{ col_tip('mc-p50-port', 'P50 Median (Real)', '50th-percentile (median) investable portfolio in today\'s dollars.') }}</th>
+        <th class="num">P75 (Real)</th>
+        <th class="num">P90 (Real)</th>
+        <th class="num">{{ col_tip('mc-p50-he', 'P50 Home Equity (Real)', 'Median primary residence equity (market value minus mortgage & HELOC) deflated by cumulative CPI.') }}</th>
+        <th class="num">{{ col_tip('mc-p50-nw', 'P50 Net Worth (Real)', 'Median total real net worth (Portfolio + Home Equity) in today\'s dollars.') }}</th>
+        <th class="num">Survival %</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for yp in bundle.monte_carlo.yearly_percentiles %}
+      <tr>
+        <td>{{ yp.year }}</td>
+        <td class="num">{{ yp.p10_real_usd | money }}</td>
+        <td class="num">{{ yp.p25_real_usd | money }}</td>
+        <td class="num"><strong>{{ yp.p50_real_usd | money }}</strong></td>
+        <td class="num">{{ yp.p75_real_usd | money }}</td>
+        <td class="num">{{ yp.p90_real_usd | money }}</td>
+        <td class="num">{{ yp.p50_real_home_equity_usd | money }}</td>
+        <td class="num"><strong>{{ yp.p50_real_net_worth_usd | money }}</strong></td>
+        <td class="num">{{ yp.survival_rate | pct }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% set _sim_glossary = [
+  {'key': 'shiller-succ', 'label': 'Shiller 1871+ Success', 'desc': 'Tests your starting portfolio, non-housing spending, Social Security, and nominal housing schedule against every historical 30-year rolling sequence since 1871 with Guyton-Klinger guardrails.'},
+  {'key': 'mc-succ', 'label': 'MC Success %', 'desc': 'Fraction of correlated Monte Carlo paths (US equity, intl equity, bonds, CPI, FX) that finish the horizon with investable portfolio > $0.'},
+  {'key': 'mc-p10', 'label': 'P10 (Real)', 'desc': '10th-percentile downside outcome in today\'s purchasing power (nominal dollars divided by cumulative simulated CPI).'},
+  {'key': 'mc-p50-port', 'label': 'P50 Portfolio (Real)', 'desc': 'Median ending investable financial portfolio in today\'s dollars (excludes primary home equity).'},
+  {'key': 'mc-p50-he', 'label': 'P50 Home Equity (Real)', 'desc': 'Median primary residence market value minus remaining mortgage and HELOC debt, deflated into today\'s dollars. Becomes $0 after a modeled home sale.', 'href': '/setup/real-estate#home', 'link_text': 'Edit Home →'},
+  {'key': 'mc-p50-nw', 'label': 'P50 Net Worth (Real)', 'desc': 'Median total real wealth combining investable financial portfolio and primary home equity.', 'formula': 'Real Net Worth = Real Portfolio + Real Home Equity'},
+  {'key': 'sale-proc', 'label': 'Est. Net Sale Proceeds', 'desc': 'Cash injected into the investable portfolio in the modeled home sale year after selling costs, remaining mortgage + HELOC payoff, and estimated capital gains tax above the IRC §121 exclusion.', 'formula': 'Net Proceeds = Home Value × (1 − Sell Cost %) − Debt − Cap Gains Tax'},
+  {'key': 'sale-tax', 'label': 'Est. Cap Gains Tax', 'desc': 'Estimated combined Federal + State capital gains tax on net sale gain above IRC §121 ($500k MFJ / $250k Single).'}
+] %}
+{% if has_foreign_rental %}
+  {% set _sim_glossary = _sim_glossary + [{'key': 'fx-std', 'label': 'Foreign Rental USD CF StdDev', 'desc': 'Dispersion in final-year foreign rental USD cash flow caused by Geometric Brownian Motion FX volatility.', 'href': '/foreign-rental', 'link_text': 'Foreign Rental →'}] %}
+{% endif %}
+{{ column_guide(_sim_glossary) }}
+{% endif %}
+{% endblock %}

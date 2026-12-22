@@ -1,0 +1,55 @@
+# Side-by-side staging stack for testing new releases against a COPY of production data.
+#
+# Usage:
+#   1. Snapshot prod DB into staging:
+#        python3 scripts/backup_db.py stage \
+#          --src /data/centsibility/app/centsibility.db \
+#          --staging-dir /data/centsibility-staging
+#   2. Copy secrets (or let staging use first-run auth):
+#        cp -a /data/centsibility/secrets /data/centsibility-staging/secrets
+#   3. Start staging on port 8092 (does not touch live prod on 8091):
+#        CENTSIBILITY_IMAGE=ghcr.io/<your-user>/centsibility \
+#        CENTSIBILITY_IMAGE_TAG=v0.2.1 \
+#        docker compose -f docker-compose.staging.yml up -d
+#   4. Tear down when done:
+#        docker compose -f docker-compose.staging.yml down
+
+services:
+  centsibility-staging:
+    image: ${CENTSIBILITY_IMAGE:-ghcr.io/fishteen-com/centsibility}:${CENTSIBILITY_IMAGE_TAG:-v0.2.1}
+    pull_policy: always
+    container_name: centsibility-staging
+    restart: "no"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${CENTSIBILITY_STAGING_PORT:-8092}:8000"
+    environment:
+      - CENTSIBILITY_DB_PATH=/data/app/centsibility.db
+      - SECRETS_DIR=/run/secrets
+      - SECURE_COOKIES=${STAGING_SECURE_COOKIES:-false}
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      - TRUSTED_ORIGINS=${STAGING_TRUSTED_ORIGINS:-}
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ${STAGING_DATA_DIR:-/data/centsibility-staging}/app:/data/app:rw
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
+    secrets:
+      - ui_passphrase_hash
+      - session_secret
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+secrets:
+  ui_passphrase_hash:
+    file: ${STAGING_DATA_DIR:-/data/centsibility-staging}/secrets/ui_passphrase_hash.txt
+  session_secret:
+    file: ${STAGING_DATA_DIR:-/data/centsibility-staging}/secrets/session_secret.txt

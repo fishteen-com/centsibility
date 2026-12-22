@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Tax &amp; Planning Methodology — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Tax &amp; Planning Methodology</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/">Dashboard</a>
+    <a class="btn btn-secondary btn-small" href="/withdrawals">Plan &amp; Withdrawals</a>
+  </div>
+</div>
+
+<div class="card methodology-body">
+  {{ body_html | safe }}
+</div>
+{% endblock %}

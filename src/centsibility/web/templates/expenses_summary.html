@@ -1,0 +1,602 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_tree_row, elig_badge %}
+{% block title %}Cash Flow: {{ selected_year }} Annual Report — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>{{ selected_year }} Annual Report</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/setup/spending?seed_year={{ selected_year }}">Sync to Retirement Budget →</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions?year={{ selected_year }}">Transactions</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/yoy?scope={{ nested_scope }}">Trends (YoY)</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/export/summary.csv?year={{ selected_year }}&amp;include_maybe={{ '1' if include_maybe else '0' }}&amp;scope={{ nested_scope }}">Export CSV</a>
+    <a class="btn btn-small" href="/expenses/export/summary.xlsx?year={{ selected_year }}&amp;include_maybe={{ '1' if include_maybe else '0' }}&amp;scope={{ nested_scope }}">Export Excel (.xlsx)</a>
+  </div>
+</div>
+
+{% if years %}
+<form method="get" action="/expenses/summary" class="row" data-auto-submit="select">
+  <label>Tax Year
+    <select name="year">
+      {% for yr in years %}
+      <option value="{{ yr }}" {% if yr == selected_year %}selected{% endif %}>{{ yr }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Nested Report Scope
+    <select name="scope">
+      {% for slug, label in nested_scope_choices %}
+      <option value="{{ slug }}" {% if slug == nested_scope %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Reconciliation Target
+    <select name="include_maybe">
+      <option value="0" {% if not include_maybe %}selected{% endif %}>Total Spend (Fixed + Flexible)</option>
+      <option value="1" {% if include_maybe %}selected{% endif %}>Max Spend (Fixed + Flexible + Maybe)</option>
+    </select>
+  </label>
+  <button type="submit" class="small js-auto-hide">View Year</button>
+  {% if summary.is_partial_year %}
+  <span class="badge badge-info">Partial Year: {{ summary.months_covered }}/12 months ({{ summary.min_date }} → {{ summary.max_date }})</span>
+  {% elif summary.months_covered == 12 %}
+  <span class="badge badge-ok">Full Year (12/12 months)</span>
+  {% endif %}
+</form>
+{% endif %}
+
+{% if summary.unreviewed_withdrawal_count > 0 or dc_for_year %}
+<div class="banner banner-warn">
+  {% if summary.unreviewed_withdrawal_count > 0 %}
+  <div>
+    <strong>{{ plural(summary.unreviewed_withdrawal_count, 'unreviewed withdrawal') }}</strong> in {{ selected_year }}
+    ({{ summary.by_eligibility['Unreviewed'].net_annual_usd | money }}) —
+    <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Unreviewed">Review now</a>.
+  </div>
+  {% endif %}
+  {% if dc_for_year %}
+  <div>
+    <strong>Double-Count Guard{% if dc_for_year.flagged_issuers %} ({{ dc_for_year.flagged_issuers | join(', ') }}){% endif %}:</strong> {{ plural(dc_for_year.flagged_count, 'checking CC autopay') }}
+    ({{ dc_for_year.flagged_total_usd | money }}) overlaps imported credit-card statements —
+    <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=FlaggedDoubleCount">Resolve on Transactions</a>.
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if summary.tx_count == 0 %}
+<div class="card">
+  <p class="muted m-0">
+    No transactions imported for {{ selected_year }}.
+    <a href="/expenses/import">Import a bank or credit-card CSV</a> to view your annual aggregate expenses.
+  </p>
+</div>
+{% else %}
+
+{% set sub_fixed = summary.by_eligibility['Fixed'] %}
+{% set sub_disc = summary.by_eligibility['Discretionary'] %}
+{% set sub_conf = summary.by_eligibility['Confirmed'] %}
+{% set sub_ub = summary.by_eligibility['UpperBound'] %}
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Fixed (Essential Floor)</div>
+    <div class="stat">{{ sub_fixed.net_annual_usd | money }}</div>
+    <div class="muted">{{ sub_fixed.monthly_usd | money }}/mo · {{ plural(sub_fixed.tx_count, 'row') }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Flexible</div>
+    <div class="stat">{{ sub_disc.net_annual_usd | money }}</div>
+    <div class="muted">{{ sub_disc.monthly_usd | money }}/mo · {{ plural(sub_disc.tx_count, 'row') }}</div>
+  </div>
+  <div class="card kpi-card-primary">
+    <div class="muted">Total Spend (Fixed + Flexible)</div>
+    <div class="stat">{{ sub_conf.net_annual_usd | money }}</div>
+    <div class="muted">{{ sub_conf.monthly_usd | money }}/mo · {{ plural(sub_conf.tx_count, 'row') }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Max Spend (+ Maybe)</div>
+    <div class="stat">{{ sub_ub.net_annual_usd | money }}</div>
+    <div class="muted">{{ sub_ub.monthly_usd | money }}/mo · Maybe {{ summary.by_eligibility['Maybe'].net_annual_usd | money }}</div>
+  </div>
+</div>
+
+{% if sankey %}
+<details id="cash-flow-sankey" class="section-card" open>
+  <summary>
+    <span>Cash Flow Diagram ({{ selected_year }})</span>
+    <span class="badge badge-info">Inflows → Spend Buckets → Top Category Groups</span>
+  </summary>
+  <div class="section-body">
+    <svg class="sankey-svg" viewBox="0 0 {{ sankey.width }} {{ sankey.height }}" role="img" aria-label="Cash flow Sankey diagram">
+      {% for lk in sankey.links %}
+      <path d="{{ lk.path_d }}" stroke-width="{{ lk.stroke_width }}" class="sankey-link sankey-stroke-{{ lk.color_class }}">
+        <title>{{ lk.title }}</title>
+      </path>
+      {% endfor %}
+      {% for nd in sankey.nodes %}
+      {% if nd.href %}
+      <a href="{{ nd.href }}" class="sankey-node-link">
+        <rect x="{{ nd.x }}" y="{{ nd.y }}" width="{{ nd.width }}" height="{{ nd.height }}" rx="2" class="{{ nd.color_class }}">
+          <title>{{ nd.label }}: {{ nd.amount_usd | money }} (click to jump)</title>
+        </rect>
+        <text x="{{ nd.label_x }}" y="{{ nd.y + (nd.height / 2) - 2 }}" text-anchor="{{ nd.label_anchor }}" class="sankey-node-label">{{ nd.label }}</text>
+        <text x="{{ nd.label_x }}" y="{{ nd.y + (nd.height / 2) + 10 }}" text-anchor="{{ nd.label_anchor }}" class="sankey-node-val">{{ nd.amount_usd | money }}</text>
+      </a>
+      {% else %}
+      <rect x="{{ nd.x }}" y="{{ nd.y }}" width="{{ nd.width }}" height="{{ nd.height }}" rx="2" class="{{ nd.color_class }}">
+        <title>{{ nd.label }}: {{ nd.amount_usd | money }}</title>
+      </rect>
+      <text x="{{ nd.label_x }}" y="{{ nd.y + (nd.height / 2) - 2 }}" text-anchor="{{ nd.label_anchor }}" class="sankey-node-label">{{ nd.label }}</text>
+      <text x="{{ nd.label_x }}" y="{{ nd.y + (nd.height / 2) + 10 }}" text-anchor="{{ nd.label_anchor }}" class="sankey-node-val">{{ nd.amount_usd | money }}</text>
+      {% endif %}
+      {% endfor %}
+    </svg>
+  </div>
+</details>
+{% endif %}
+
+<details id="spend-type-summary" class="section-card" open>
+  <summary>
+    <span>Spend Bucket Summary ({{ selected_year }})</span>
+    {% if summary.total_refund_offsets_usd > 0 %}
+    <span class="badge badge-ok">Includes -{{ summary.total_refund_offsets_usd | money }} Refund Offsets</span>
+    {% endif %}
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Spend Bucket</th>
+            <th class="num">Rows</th>
+            <th class="num">Net Annual</th>
+            <th class="num">Monthly (÷12)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for key in ['Fixed', 'Discretionary', 'Confirmed', 'Maybe', 'UpperBound', 'Unreviewed', 'Excluded'] %}
+          {% set s = summary.by_eligibility[key] %}
+          <tr class="{% if key in ['Confirmed', 'UpperBound'] %}row-muted-bg{% endif %}">
+            <td>
+              <strong>{{ s.label }}</strong>
+            </td>
+            <td class="num">
+              <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible={{ key | urlencode }}">{{ s.tx_count }}</a>
+            </td>
+            <td class="num"><strong>{{ s.net_annual_usd | money }}</strong></td>
+            <td class="num"><strong>{{ s.monthly_usd | money }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+
+<details id="monthly-mom" class="section-card" open>
+  <summary>
+    <span>Monthly Trends ({{ selected_year }})</span>
+    <span class="badge badge-info">{{ mom_chart.label }} · MoM %</span>
+  </summary>
+  <div class="section-body">
+    <form method="get" action="/expenses/summary#monthly-mom" class="mom-filter-form mb-075" data-auto-submit="popover">
+      <input type="hidden" name="year" value="{{ selected_year }}">
+      <input type="hidden" name="scope" value="{{ nested_scope }}">
+      <input type="hidden" name="include_maybe" value="{{ '1' if include_maybe else '0' }}">
+      <div class="dc-banner-row">
+        <div class="actions m-0">
+          <details class="mom-cat-picker">
+            <summary class="btn btn-secondary btn-small">
+              MoM Chart Category: {% if mom_cats %}{{ mom_cats | length }} selected{% else %}All Spend{% endif %} ▾
+            </summary>
+            <div class="mom-cat-popover">
+              <div class="mom-cat-grid">
+                {% for cat in expense_type_options %}
+                <label class="check-row mom-cat-opt">
+                  <input type="checkbox" name="mom_cat" value="{{ cat }}" {% if cat | lower in mom_cats_lower %}checked{% endif %}>
+                  <span>{{ cat }}</span>
+                </label>
+                {% endfor %}
+              </div>
+              <div class="actions mt-06 m-0">
+                <button type="submit" class="small js-auto-hide">Update Chart</button>
+                <a class="btn btn-secondary btn-small" href="/expenses/summary?year={{ selected_year }}&amp;scope={{ nested_scope }}&amp;include_maybe={{ '1' if include_maybe else '0' }}#monthly-mom">Clear All</a>
+              </div>
+            </div>
+          </details>
+          {% for lg in mom_chart.legend %}
+          <span class="badge mom-legend-pill">
+            <span class="mom-swatch mom-swatch-{{ lg.color_idx }}" aria-hidden="true"></span>
+            <span>{{ lg.name }} · <strong>{{ lg.total_usd | money }}</strong></span>
+          </span>
+          {% endfor %}
+          {% if mom_cats %}
+          <a class="btn btn-secondary btn-small" href="/expenses/summary?year={{ selected_year }}&amp;scope={{ nested_scope }}&amp;include_maybe={{ '1' if include_maybe else '0' }}#monthly-mom">Clear</a>
+          {% endif %}
+        </div>
+        <span class="muted">
+          Total <strong>{{ mom_chart.total_usd | money }}</strong> ·
+          Avg <strong>{{ mom_chart.avg_usd | money }}/mo</strong> ·
+          Peak <strong>{{ mom_chart.peak_label }} ({{ mom_chart.peak_usd | money }})</strong>
+          {% if mom_chart.latest_mom_pct is not none %}
+          · Latest MoM <strong class="{% if mom_chart.latest_mom_pct <= 0 %}gain{% else %}loss{% endif %}">{{ mom_chart.latest_mom_pct | pct(signed=True) }}</strong>
+          {% endif %}
+        </span>
+      </div>
+    </form>
+
+    <div id="mom-hover-bar" class="mom-hover-bar muted" aria-live="polite" data-year="{{ selected_year }}">
+      Hover any month bar for per-category breakdown
+    </div>
+
+    <svg class="spend-chart-svg mb-075" viewBox="0 0 640 180" role="img" aria-label="Month-over-Month spending bar chart for {{ mom_chart.label }}">
+      {% for tk in mom_chart.y_ticks %}
+      <line x1="54" y1="{{ tk.y }}" x2="620" y2="{{ tk.y }}" class="mc-grid" />
+      <text x="48" y="{{ tk.y + 3 }}" text-anchor="end" class="mc-axis-label">{{ tk.label }}</text>
+      {% endfor %}
+      {% if mom_chart.avg_y is not none %}
+      <line x1="54" y1="{{ mom_chart.avg_y }}" x2="620" y2="{{ mom_chart.avg_y }}" class="spend-budget-line" />
+      {% endif %}
+      {% for b in mom_chart.bars %}
+      <g class="mom-bar-group" data-mom-hover="{{ b.hover_json }}">
+        <rect x="{{ b.x }}" y="16" width="{{ b.w }}" height="134" class="mom-hit-area">
+          <title>{{ b.hover_title }}</title>
+        </rect>
+      {% if b.h > 0 %}
+        {% if b.segments %}
+          {% for seg in b.segments %}
+          <a href="/expenses/transactions?year={{ selected_year }}&amp;expense_type={{ seg.category | urlencode }}&amp;date_from={{ b.date_from }}&amp;date_to={{ b.date_to }}" class="sankey-node-link">
+            <rect x="{{ seg.x }}" y="{{ seg.y }}" width="{{ seg.w }}" height="{{ seg.h }}" rx="1.5" class="mom-series-{{ seg.color_idx }}">
+              <title>{{ b.hover_title }}</title>
+            </rect>
+          </a>
+          {% endfor %}
+        {% else %}
+        <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Confirmed&amp;date_from={{ b.date_from }}&amp;date_to={{ b.date_to }}" class="sankey-node-link">
+          <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2" class="seg-taxable">
+            <title>{{ b.hover_title }}</title>
+          </rect>
+        </a>
+        {% endif %}
+        <text x="{{ b.label_x }}" y="{{ b.value_y }}" text-anchor="middle" class="mom-bar-val">{{ b.amount_short }}</text>
+      {% endif %}
+        <text x="{{ b.label_x }}" y="166" text-anchor="middle" class="mc-axis-label">{{ b.label }}</text>
+      </g>
+      {% endfor %}
+      <line x1="54" y1="150" x2="620" y2="150" class="mc-axis" />
+    </svg>
+
+    <div class="table-wrap">
+      <table class="compact-table">
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th class="num">Fixed</th>
+            <th class="num">Flexible</th>
+            <th class="num">Total Spend</th>
+            <th class="num">MoM %</th>
+            <th class="num">Maybe</th>
+            <th class="num">Max Spend</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for mr in monthly_rows %}
+          <tr class="year-row" data-detail-id="{{ mr.row_id }}">
+            <td>
+              <button type="button" class="row-expand-btn" aria-expanded="false" aria-controls="{{ mr.row_id }}" title="Expand {{ mr.label }} category breakdown">▸</button>
+              <strong>{{ mr.label }} {{ selected_year }}</strong>
+            </td>
+            <td class="num">
+              {% if mr.fixed_usd > 0 %}
+              <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Fixed&amp;date_from={{ mr.date_from }}&amp;date_to={{ mr.date_to }}">{{ mr.fixed_usd | money }}</a>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td class="num">
+              {% if mr.disc_usd > 0 %}
+              <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Discretionary&amp;date_from={{ mr.date_from }}&amp;date_to={{ mr.date_to }}">{{ mr.disc_usd | money }}</a>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td class="num">
+              {% if mr.confirmed_usd > 0 %}
+              <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Confirmed&amp;date_from={{ mr.date_from }}&amp;date_to={{ mr.date_to }}"><strong>{{ mr.confirmed_usd | money }}</strong></a>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td class="num {% if mr.mom_delta_pct is not none and mr.mom_delta_pct > 0 %}loss{% elif mr.mom_delta_pct is not none and mr.mom_delta_pct < 0 %}gain{% else %}muted{% endif %}">
+              {% if mr.mom_delta_pct is not none %}{{ mr.mom_delta_pct | pct(signed=True) }}{% else %}—{% endif %}
+            </td>
+            <td class="num muted">
+              {% if mr.maybe_usd > 0 %}
+              <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Maybe&amp;date_from={{ mr.date_from }}&amp;date_to={{ mr.date_to }}">{{ mr.maybe_usd | money }}</a>
+              {% else %}—{% endif %}
+            </td>
+            <td class="num">{{ mr.upper_usd | money }}</td>
+          </tr>
+          <tr id="{{ mr.row_id }}" class="detail-row" hidden>
+            <td colspan="7" class="detail-cell">
+              <div class="dc-banner-row mb-075">
+                <strong>{{ mr.label }} {{ selected_year }} — Category Drill-Down</strong>
+                <a class="btn btn-secondary btn-small" href="/expenses/transactions?year={{ selected_year }}&amp;date_from={{ mr.date_from }}&amp;date_to={{ mr.date_to }}">View All {{ mr.label }} Transactions →</a>
+              </div>
+              {% if mr.categories %}
+              <table class="compact-table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Spend Bucket</th>
+                    <th class="num">Txns</th>
+                    <th class="num">Net Spend</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for mc in mr.categories %}
+                  {% set cparam = mc.raw_category if mc.raw_category else '__uncategorized__' %}
+                  <tr>
+                    <td>
+                      <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible={{ mc.spend_type }}&amp;expense_type={{ cparam | urlencode }}&amp;date_from={{ mr.date_from }}&amp;date_to={{ mr.date_to }}"><strong>{{ mc.category }}</strong></a>
+                    </td>
+                    <td>{{ elig_badge(mc.spend_type) }}</td>
+                    <td class="num muted">{{ mc.tx_count }}</td>
+                    <td class="num"><strong>{{ mc.amount_usd | money }}</strong></td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+              {% else %}
+              <p class="muted m-0">No categorized Fixed, Flexible, or Maybe transactions in {{ mr.label }} {{ selected_year }}.</p>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+
+<details id="nested-categories" class="section-card" open>
+  <summary>
+    <span>Nested Category Report — Spend Bucket → Category Group ({{ selected_year }})</span>
+    <span class="badge badge-info">{{ nested.scope_label }} · {{ plural(nested.group_count, 'group') }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="nested-toolbar">
+      <div class="actions m-0">
+        <button type="button" class="secondary small" data-cat-expand-all="nested-summary-table">Expand All</button>
+        <button type="button" class="secondary small" data-cat-collapse-all="nested-summary-table">Collapse All</button>
+      </div>
+      <a class="btn btn-secondary btn-small" href="/expenses/categories">Manage Categories</a>
+    </div>
+
+    {% if not nested.sections %}
+    <p class="muted m-0">No transactions match the selected scope ({{ nested.scope_label }}) in {{ selected_year }}.</p>
+    {% else %}
+    <div class="table-wrap">
+      <table id="nested-summary-table" class="nested-cat-table">
+        <thead>
+          <tr>
+            <th>Spend Bucket / Category</th>
+            <th class="num">Rows</th>
+            <th class="num">Net Annual</th>
+            <th class="num">Monthly (÷12)</th>
+            <th class="num">% of Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sec in nested.sections %}
+          <tr id="nested-bucket-{{ sec.eligible_expense.value | lower }}" class="cat-type-row">
+            <td>
+              {{ elig_badge(sec.eligible_expense) }}
+              <strong>{{ sec.label }}</strong>
+            </td>
+            <td class="num">
+              <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible={{ sec.eligible_expense.value | urlencode }}"><strong>{{ sec.tx_count }}</strong></a>
+            </td>
+            <td class="num"{% if sec.refund_offsets_usd > 0 %} title="Gross {{ sec.gross_withdrawals_usd | money }} − {{ sec.refund_offsets_usd | money }} refunds"{% endif %}><strong>{{ sec.net_annual_usd | money }}</strong></td>
+            <td class="num"><strong>{{ sec.monthly_usd | money }}</strong></td>
+            <td class="num"><strong>{% if sec.share_of_total_pct is not none %}{{ sec.share_of_total_pct | pct }}{% else %}—{% endif %}</strong></td>
+          </tr>
+          {% for node in sec.flattened_nodes %}
+            {% set cat_param = node.raw_expense_type if node.raw_expense_type else '__uncategorized__' %}
+            {% set drill_cat = node.parent_group if node.has_nested_children else cat_param %}
+            {% set is_bold = node.has_nested_children or node.depth == 0 %}
+            {% set is_muted_child = (not node.has_nested_children) and node.depth > 0 %}
+            {% call cat_tree_row(node) %}
+              <td class="num">
+                <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible={{ node.eligible_expense.value }}&amp;expense_type={{ drill_cat | urlencode }}{% if not node.has_nested_children and node.is_direct_self %}&amp;exact_cat=1{% endif %}">{{ node.tx_count }}</a>
+              </td>
+              <td class="num"{% if node.refund_offsets_usd > 0 %} title="Gross {{ node.gross_withdrawals_usd | money }} − {{ node.refund_offsets_usd | money }} refunds"{% endif %}>{% if is_bold %}<strong>{{ node.net_annual_usd | money }}</strong>{% else %}{{ node.net_annual_usd | money }}{% endif %}</td>
+              <td class="num{% if is_muted_child %} muted{% endif %}">{% if is_bold %}<strong>{{ node.monthly_usd | money }}</strong>{% else %}{{ node.monthly_usd | money }}{% endif %}</td>
+              <td class="num{% if is_muted_child %} muted{% endif %}">{% if node.share_of_total_pct is not none %}{{ node.share_of_total_pct | pct }}{% else %}—{% endif %}</td>
+            {% endcall %}
+          {% endfor %}
+          {% endfor %}
+          <tr class="cat-total-row">
+            <td><strong>Grand Total — {{ nested.scope_label }}</strong></td>
+            <td class="num"><strong>{{ nested.total_tx_count }}</strong></td>
+            <td class="num"{% if nested.total_refund_offsets_usd > 0 %} title="Gross {{ nested.total_gross_withdrawals_usd | money }} − {{ nested.total_refund_offsets_usd | money }} refunds"{% endif %}><strong>{{ nested.total_net_annual_usd | money }}</strong></td>
+            <td class="num"><strong>{{ nested.total_monthly_usd | money }}</strong></td>
+            <td class="num"><strong>{% if nested.total_net_annual_usd > 0 %}100.00%{% else %}—{% endif %}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</details>
+
+<details id="annual-reconciliation" class="section-card" {% if recon.rows or editing_recon %}open{% endif %}>
+  <summary>
+    <span>Annual Breakdown &amp; Residual Difference ({{ recon.target_label }})</span>
+    <span class="badge {% if recon.residual_difference_annual_usd >= 0 %}badge-info{% else %}badge-err{% endif %}">
+      Difference: {{ recon.residual_difference_annual_usd | money }} ({{ recon.residual_difference_monthly_usd | money }}/mo)
+    </span>
+  </summary>
+  <div class="section-body">
+    <p class="muted intro-lead">
+      Compare total <strong>{{ recon.target_label }}</strong> against big-ticket annual buckets
+      (Housing, Utilities + Insurance, Travel, Home/Car Maintenance, Home Services, Pet Care, or
+      per-card totals) to see the residual <strong>Difference</strong> (general everyday spending).
+    </p>
+
+    <div class="table-wrap mb-1">
+      <table>
+        <thead>
+          <tr>
+            <th>Bucket</th>
+            <th>Kind</th>
+            <th>Source</th>
+            <th>Notes</th>
+            <th class="num">Annual USD</th>
+            <th class="num">Monthly (÷12)</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="row-highlight">
+            <td colspan="4"><strong>Total {{ recon.target_label }}</strong></td>
+            <td class="num"><strong>{{ recon.target_eligible_annual_usd | money }}</strong></td>
+            <td class="num"><strong>{{ recon.target_eligible_monthly_usd | money }}</strong></td>
+            <td></td>
+          </tr>
+          {% for rr in recon.rows %}
+          {% set it = rr.item %}
+          <tr>
+            <td><strong>{{ it.label }}</strong></td>
+            <td><span class="badge badge-muted">{{ it.bucket_kind | label }}</span></td>
+            <td class="muted">
+              {% if it.source_mode.value == 'linked_expense_type' %}
+              Linked → {{ it.linked_expense_type }}
+              {% else %}
+              Manual
+              {% endif %}
+            </td>
+            <td class="muted">{{ it.notes or '—' }}</td>
+            <td class="num">{{ rr.resolved_annual_usd | money }}</td>
+            <td class="num">{{ rr.monthly_usd | money }}</td>
+            <td>
+              <a class="btn btn-secondary btn-small" href="/expenses/summary?year={{ selected_year }}&amp;include_maybe={{ '1' if include_maybe else '0' }}&amp;edit_recon={{ it.id }}">Edit</a>
+              <form method="post" action="/expenses/summary/reconciliation/{{ it.id }}/delete" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+                <input type="hidden" name="tax_year" value="{{ selected_year }}">
+                <input type="hidden" name="include_maybe" value="{{ 'true' if include_maybe else 'false' }}">
+                <button type="submit" class="danger small">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+          <tr class="row-muted-bg">
+            <td colspan="4"><strong>Itemized Buckets Subtotal</strong></td>
+            <td class="num"><strong>{{ recon.itemized_subtotal_annual_usd | money }}</strong></td>
+            <td class="num"><strong>{{ recon.itemized_subtotal_monthly_usd | money }}</strong></td>
+            <td></td>
+          </tr>
+          <tr>
+            <td colspan="4"><strong>Residual Difference (Everyday / Unitemized Spending)</strong></td>
+            <td class="num {% if recon.residual_difference_annual_usd < 0 %}loss{% else %}gain{% endif %}">
+              <strong>{{ recon.residual_difference_annual_usd | money }}</strong>
+            </td>
+            <td class="num {% if recon.residual_difference_monthly_usd < 0 %}loss{% else %}gain{% endif %}">
+              <strong>{{ recon.residual_difference_monthly_usd | money }}</strong>
+            </td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    {% set er = editing_recon %}
+    <form method="post" action="/expenses/summary/reconciliation/save" class="mb-075">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="tax_year" value="{{ selected_year }}">
+      <input type="hidden" name="include_maybe" value="{{ 'true' if include_maybe else 'false' }}">
+      <input type="hidden" name="item_id" value="{{ er.id if er else '' }}">
+      <div class="form-grid">
+        <label>Bucket Label
+          <input type="text" name="label" placeholder="e.g. Housing, Travel, Sapphire Total" value="{{ er.label if er else '' }}" required>
+        </label>
+        <label>Bucket Kind
+          <select name="bucket_kind">
+            {% for bk in bucket_kinds %}
+            <option value="{{ bk.value }}" {% if er and er.bucket_kind == bk %}selected{% endif %}>{{ bk | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Amount Source
+          <select name="source_mode">
+            {% for sm in source_modes %}
+            <option value="{{ sm.value }}" {% if er and er.source_mode == sm %}selected{% endif %}>{{ sm | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Annual Amount (if Manual)
+          <input type="text" name="annual_amount_usd" placeholder="e.g. 12000.00" value="{{ er.annual_amount_usd if er and er.source_mode.value == 'manual' else '' }}">
+        </label>
+        <label>Linked Expense Type (if Linked)
+          <select name="linked_expense_type">
+            <option value="">— Select category —</option>
+            {% for cat in expense_type_options %}
+            <option value="{{ cat }}" {% if er and er.linked_expense_type == cat %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Notes (optional)
+          <input type="text" name="notes" placeholder="e.g. Mortgage + Prop Tax" value="{{ er.notes if er else '' }}">
+        </label>
+      </div>
+      <button type="submit" class="small">{% if er %}Update Bucket{% else %}Add Reconciliation Bucket{% endif %}</button>
+      {% if er %}<a class="btn btn-secondary btn-small" href="/expenses/summary?year={{ selected_year }}&amp;include_maybe={{ '1' if include_maybe else '0' }}">Cancel</a>{% endif %}
+    </form>
+
+    {% if prior_years %}
+    <form method="post" action="/expenses/summary/reconciliation/copy" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="target_year" value="{{ selected_year }}">
+      <input type="hidden" name="include_maybe" value="{{ 'true' if include_maybe else 'false' }}">
+      <select name="source_year" aria-label="Copy buckets from year">
+        {% for py in prior_years %}
+        <option value="{{ py }}">Copy buckets from {{ py }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="secondary small">Copy Buckets</button>
+    </form>
+    {% endif %}
+  </div>
+</details>
+
+{% if summary.deposit_rows %}
+<details id="cash-inflows" class="section-card">
+  <summary>
+    <span>Cash Inflows / Deposits Summary ({{ selected_year }})</span>
+    <span class="badge badge-ok">{{ summary.total_deposits_annual_usd | money }}</span>
+  </summary>
+  <div class="section-body">
+    <div class="table-wrap">
+      <table class="sortable">
+        <thead>
+          <tr>
+            <th>Eligible Deposit</th>
+            <th>Deposit Type</th>
+            <th class="num">Rows</th>
+            <th class="num">Annual USD</th>
+            <th class="num">Monthly (÷12)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for dr in summary.deposit_rows %}
+          <tr>
+            <td><span class="badge badge-muted">{{ dr.eligible_deposit }}</span></td>
+            <td><strong>{{ dr.deposit_type }}</strong></td>
+            <td class="num">{{ dr.tx_count }}</td>
+            <td class="num gain">{{ dr.annual_usd | money }}</td>
+            <td class="num">{{ dr.monthly_usd | money }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</details>
+{% endif %}
+
+{% endif %}
+{% endblock %}

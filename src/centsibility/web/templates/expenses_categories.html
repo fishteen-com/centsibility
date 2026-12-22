@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+{% block title %}Cash Flow: Categories — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Categories &amp; Hierarchy</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/expenses/import">Import &amp; Rules</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions?year=all">Transactions</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/summary">Annual Report</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/yoy">Trends (YoY)</a>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Active Categories</div>
+    <div class="stat">{{ total_categories }}</div>
+    <div class="muted">{{ plural(top_level_count, 'top-level category') }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Max Tree Depth</div>
+    <div class="stat">{{ plural(max_depth, 'level') }}</div>
+    <div class="muted">Arbitrary-depth nesting supported</div>
+  </div>
+  <div class="card">
+    <div class="muted">Customizations</div>
+    <div class="stat">{{ custom_count }}</div>
+    <div class="muted">Custom categories, parents, or default buckets</div>
+  </div>
+</div>
+
+{% if editing_node %}
+{% set ed_usage = usage_counts.get(editing_node.key, (0, 0, 0)) %}
+<div class="card mb-125 card-accent">
+  <h2>Edit / Rename Category — {{ editing_node.name }}</h2>
+  <p class="muted">
+    Renaming automatically updates
+    <strong>{{ plural(ed_usage[0], 'transaction') }}</strong>,
+    <strong>{{ plural(ed_usage[1], 'auto-rule') }}</strong>,
+    <strong>{{ plural(ed_usage[2], 'reconciliation bucket') }}</strong>,
+    and <strong>{{ plural(editing_node.children | length, 'direct subcategory') }}</strong>.
+  </p>
+  <form method="post" action="/expenses/categories/update">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="old_key" value="{{ editing_node.key }}">
+    <div class="form-grid">
+      <label>Category Name
+        <input type="text" name="new_name" value="{{ editing_node.name }}" maxlength="120" required>
+      </label>
+      <label>Parent Category
+        <select name="parent_key">
+          <option value="" {% if not editing_node.parent_key %}selected{% endif %}>— Top-Level (Root) —</option>
+          {% for opt in tree_nodes %}
+          {% if opt.key != editing_node.key and opt.key not in editing_node.descendant_keys %}
+          <option value="{{ opt.key }}" {% if editing_node.parent_key == opt.key %}selected{% endif %}>
+            {{ '— ' * opt.depth }}{{ opt.name }}
+          </option>
+          {% endif %}
+          {% endfor %}
+        </select>
+      </label>
+      <label>Default Spend Bucket
+        <select name="default_bucket">
+          {% for eo in eligibility_options %}
+          <option value="{{ eo.value }}" {% if editing_node.default_bucket == eo %}selected{% endif %}>{{ eo.value | bucket }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit">Save Changes</button>
+      <a class="btn btn-secondary" href="/expenses/categories">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+{% if merging_node %}
+{% set mg_usage = usage_counts.get(merging_node.key, (0, 0, 0)) %}
+<div class="card mb-125 card-accent">
+  <h2>Merge or Delete Category — {{ merging_node.name }}</h2>
+  <p class="muted">
+    Currently referenced by
+    <strong>{{ plural(mg_usage[0], 'transaction') }}</strong>,
+    <strong>{{ plural(mg_usage[1], 'auto-rule') }}</strong>,
+    <strong>{{ plural(mg_usage[2], 'reconciliation bucket') }}</strong>,
+    and has <strong>{{ plural(merging_node.children | length, 'direct subcategory') }}</strong>.
+  </p>
+
+  <form method="post" action="/expenses/categories/merge" class="mb-1">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="source_key" value="{{ merging_node.key }}">
+    <div class="form-grid">
+      <label>Merge "{{ merging_node.name }}" Into Target Category
+        <select name="target_key" required>
+          <option value="">— Select target category —</option>
+          {% for opt in tree_nodes %}
+          {% if opt.key != merging_node.key %}
+          <option value="{{ opt.key }}">{{ '— ' * opt.depth }}{{ opt.name }}</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit" class="small">Merge into Target</button>
+      <a class="btn btn-secondary btn-small" href="/expenses/categories">Cancel</a>
+    </div>
+  </form>
+
+  <form method="post" action="/expenses/categories/delete" class="inline" data-confirm="Delete '{{ merging_node.name }}' and clear its category tag on {{ mg_usage[0] }} transaction(s) and {{ mg_usage[1] }} rule(s)? Child categories will move up one level.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="source_key" value="{{ merging_node.key }}">
+    <input type="hidden" name="uncategorize" value="true">
+    <button type="submit" class="danger small">Delete &amp; Uncategorize ({{ plural(mg_usage[0], 'txn') }})</button>
+  </form>
+</div>
+{% endif %}
+
+<details id="add-category" class="section-card">
+  <summary><span>+ Add New Category</span></summary>
+  <div class="section-body">
+    <form method="post" action="/expenses/categories/create">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <div class="form-grid">
+        <label>Category Name
+          <input type="text" name="name" placeholder="e.g. Landscaping, Childcare, Japan 2026" maxlength="120" required>
+        </label>
+        <label>Parent Category (optional)
+          <select name="parent_key">
+            <option value="">— Top-Level (Root) —</option>
+            {% for opt in tree_nodes %}
+            <option value="{{ opt.key }}">{{ '— ' * opt.depth }}{{ opt.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Default Spend Bucket
+          <select name="default_bucket">
+            {% for eo in eligibility_options %}
+            <option value="{{ eo.value }}" {% if eo.value == 'Discretionary' %}selected{% endif %}>{{ eo.value | bucket }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <button type="submit" class="small">Add Category</button>
+    </form>
+  </div>
+</details>
+
+{# Valid HTML5: per-row delete forms live outside the batch save-tree form #}
+<div class="sr-forms" hidden>
+  {% for node in tree_nodes %}
+  {% set usage = usage_counts.get(node.key, (0, 0, 0)) %}
+  {% if usage[0] == 0 and usage[1] == 0 and usage[2] == 0 %}
+  <form id="cat-del-{{ loop.index0 }}" method="post" action="/expenses/categories/delete" data-confirm="Delete unused category '{{ node.name }}'? Any child categories will move up one level.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="source_key" value="{{ node.key }}">
+  </form>
+  {% endif %}
+  {% endfor %}
+</div>
+
+<details id="category-tree" class="section-card" open>
+  <summary>
+    <span>Category Tree &amp; Default Spend Types</span>
+    <span class="badge badge-info">{{ plural(total_categories, 'category') }}</span>
+  </summary>
+  <div class="section-body">
+    <p class="muted intro-lead">
+      Organize categories into an arbitrary-depth tree. Transactions can be tagged at any level
+      (parent or child). Annual Summary and Year-over-Year reports roll up totals recursively within
+      each Spend Type (Fixed, Discretionary, Maybe), and filtering Transactions by a parent category
+      automatically includes all of its subcategories.
+    </p>
+
+    <div class="nested-toolbar">
+      <div class="actions m-0">
+        <button type="button" class="secondary small" data-cat-expand-all="category-tree-table">Expand All</button>
+        <button type="button" class="secondary small" data-cat-collapse-all="category-tree-table">Collapse All</button>
+        <input type="search" class="tx-input" placeholder="Filter categories…" aria-label="Filter category tree" data-cat-filter="category-tree-table">
+      </div>
+      {% if custom_count > 0 %}
+      <form method="post" action="/expenses/categories/reset" class="inline" data-confirm="Reset all custom category hierarchy, default spend types, and hidden built-ins back to defaults? Existing transactions are not modified.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <button type="submit" class="secondary small">Reset to Built-in Defaults</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <form method="post" action="/expenses/categories/save-tree">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+
+      <div class="table-wrap mb-075">
+        <table id="category-tree-table" class="nested-cat-table compact-table">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Parent Category</th>
+              <th>Default Spend Type</th>
+              <th class="num">Usage</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for node in tree_nodes %}
+            {% set usage = usage_counts.get(node.key, (0, 0, 0)) %}
+            {% set sub_tx = subtree_tx_counts.get(node.key, 0) %}
+            {% set has_kids = (node.children | length) > 0 %}
+            {% set depth_cls = 'cat-depth-' ~ ([node.depth, 6] | min) %}
+            <tr class="cat-tree-row {% if has_kids %}cat-group-row is-expanded{% else %}cat-leaf-row{% endif %}{% if node.depth > 0 %} cat-child-row{% endif %}"
+                {% if has_kids %}data-cat-node="{{ node.node_id }}"{% endif %}
+                {% if node.ancestor_ids %}data-cat-ancestors="{{ node.ancestor_ids | join(' ') }}"{% endif %}>
+              <td class="cat-tree-name {{ depth_cls }}">
+                {% if has_kids %}
+                <button type="button" class="row-expand-btn cat-group-toggle" aria-expanded="true" aria-label="Toggle {{ node.name }} subcategories">▾</button>
+                <strong>{{ node.name }}</strong>
+                <span class="muted cat-group-count">({{ node.children | length }})</span>
+                {% else %}
+                {% if node.depth > 0 %}
+                <span class="cat-branch-mark" aria-hidden="true">↳</span>
+                {% else %}
+                <span class="cat-leaf-spacer" aria-hidden="true"></span>
+                {% endif %}
+                <strong>{{ node.name }}</strong>
+                {% endif %}
+                <input type="hidden" name="cat_key" value="{{ node.key }}">
+                <input type="hidden" name="cat_name" value="{{ node.name }}">
+              </td>
+              <td>
+                <select class="tx-select tx-cat-select" name="cat_parent_key" aria-label="Parent category for {{ node.name }}">
+                  <option value="" {% if not node.parent_key %}selected{% endif %}>— Top-Level —</option>
+                  {% for opt in tree_nodes %}
+                  {% if opt.key != node.key and opt.key not in node.descendant_keys %}
+                  <option value="{{ opt.key }}" {% if node.parent_key == opt.key %}selected{% endif %}>
+                    {{ '— ' * opt.depth }}{{ opt.name }}
+                  </option>
+                  {% endif %}
+                  {% endfor %}
+                </select>
+              </td>
+              <td>
+                <select class="tx-select tx-elig-{{ node.default_bucket.value | lower }}" name="cat_default_bucket" aria-label="Default spend type for {{ node.name }}">
+                  {% for eo in eligibility_options %}
+                  <option value="{{ eo.value }}" {% if node.default_bucket == eo %}selected{% endif %}>{{ eo.value }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td class="num">
+                {% if sub_tx > 0 %}
+                <a href="/expenses/transactions?year=all&amp;expense_type={{ node.name | urlencode }}">{{ plural(sub_tx, 'txn') }}</a>
+                {% if has_kids and usage[0] != sub_tx %}
+                <div class="muted row-note">{{ usage[0] }} direct</div>
+                {% endif %}
+                {% else %}
+                <span class="muted">0 txns</span>
+                {% endif %}
+                {% if usage[1] > 0 %}
+                <div class="muted row-note">{{ plural(usage[1], 'rule') }}</div>
+                {% endif %}
+              </td>
+              <td>
+                {% if not node.is_builtin or node.is_custom_parent or node.is_custom_bucket %}
+                <span class="badge badge-info">Custom</span>
+                {% else %}
+                <span class="muted">Default</span>
+                {% endif %}
+              </td>
+              <td class="cat-actions-cell">
+                <a class="btn btn-secondary btn-small" href="/expenses/categories?edit={{ node.key | urlencode }}">Edit</a>
+                <a class="btn btn-secondary btn-small" href="/expenses/categories?merge={{ node.key | urlencode }}">Merge</a>
+                {% if usage[0] == 0 and usage[1] == 0 and usage[2] == 0 %}
+                <button type="submit" form="cat-del-{{ loop.index0 }}" class="danger small">Delete</button>
+                {% else %}
+                <a class="btn btn-secondary btn-small" href="/expenses/categories?merge={{ node.key | urlencode }}">Delete…</a>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="actions m-0">
+        <button type="submit" class="small">Save Tree Changes</button>
+      </div>
+    </form>
+  </div>
+</details>
+{% endblock %}

@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% from "_macros.html" import import_diff_preview %}
+{% block title %}Setup: Taxable Cost Basis &amp; Lots — Centsibility{% endblock %}
+{% block content %}
+<h1>Set Up — Taxable Cost Basis &amp; Lots</h1>
+
+{% if not taxable_accounts %}
+<div class="banner banner-warn">
+  Add at least one <strong>Taxable Brokerage</strong> account under <a href="/setup/accounts">Set Up → Accounts</a> first to enter or import tax lots.
+</div>
+{% else %}
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Total Lots Market Value</div>
+    <div class="stat">{{ total_value | money }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Total Cost Basis</div>
+    <div class="stat">{{ total_basis | money }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Unrealized Gain / Loss</div>
+    <div class="stat {% if total_gain >= 0 %}gain{% else %}loss{% endif %}">{{ total_gain | money(signed=True) }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Est. Annual Dividends (TTM)</div>
+    {% if est_annual_dividends is not none %}
+    <div class="stat">{{ est_annual_dividends | money }}</div>
+    <div class="muted">Weighted yield {{ weighted_div_yield | pct }} (auto-applied to accounts)</div>
+    {% else %}
+    <div class="stat muted">—</div>
+    <div class="muted">Click Refresh Live Prices &amp; Dividends below</div>
+    {% endif %}
+  </div>
+</div>
+
+{% if import_preview %}
+{% set preview_title = 'Import Diff Preview — ' ~ import_preview.account_name ~ (' (' ~ import_preview.scope_symbol ~ ')' if import_preview.scope_symbol else '') %}
+{{ import_diff_preview(import_preview, csrf_token(request), preview_title, '/setup/lots/import/commit', '/setup/lots', include_scope_symbol=True, sync_label='Full Snapshot Sync') }}
+{% endif %}
+
+<div id="import-lots" class="split">
+  <details class="section-card" open>
+    <summary><span>Upload Brokerage CSV (Auto-Detect · {{ brokerage_formats | length }} Brokerages)</span></summary>
+    <div class="section-body">
+      <form method="post" action="/setup/lots/import/preview" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="import_source" value="csv">
+        <div class="form-grid">
+          <label>Target Account
+            <select name="account_id" required>
+              {% for ta in taxable_accounts %}
+              <option value="{{ ta.id }}">{{ ta.name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Brokerage Format
+            <select name="brokerage_format">
+              <option value="auto">Auto-Detect (Recommended)</option>
+              {% for fmt in brokerage_formats %}
+              <option value="{{ fmt.id }}">{{ fmt.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Default Symbol (optional — auto-detected for Fidelity &amp; Schwab banners) <input type="text" name="csv_default_symbol" placeholder="auto-detected"></label>
+          <label>Tax-Lot CSV File <input type="file" name="csv_file" accept=".csv,text/csv" required></label>
+          <label class="check-row"><input type="checkbox" name="remove_missing" value="true"> Full snapshot sync (remove sold lots in scope)</label>
+        </div>
+        <button type="submit">Preview CSV Import Diff</button>
+      </form>
+    </div>
+  </details>
+
+  <details class="section-card" open>
+    <summary><span>Paste Fidelity Tax-Lot Table</span></summary>
+    <div class="section-body">
+      <form method="post" action="/setup/lots/import/preview">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="import_source" value="paste">
+        <div class="form-grid">
+          <label>Target Account
+            <select name="account_id" required>
+              {% for ta in taxable_accounts %}
+              <option value="{{ ta.id }}">{{ ta.name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Ticker Symbol <input type="text" name="paste_symbol" placeholder="VTI" required></label>
+          <label class="check-row"><input type="checkbox" name="remove_missing" value="true"> Full ticker sync (remove sold lots for this symbol only)</label>
+        </div>
+        <label class="mb-075">
+          Paste rows from Fidelity Tax Lots view
+          <textarea name="paste_text" rows="5" placeholder="Mar-15-2019&#9;420.000&#9;$60,480.00&#9;$144.00&#9;$121,800.00&#9;Long-term"></textarea>
+        </label>
+        <button type="submit">Preview Paste Import Diff</button>
+      </form>
+    </div>
+  </details>
+</div>
+
+{% set el = editing %}
+<details id="add-lot" class="section-card" {% if el %}open{% endif %}>
+  <summary><span>{% if el %}Edit Tax Lot ({{ el.symbol }}){% else %}Add Individual Tax Lot{% endif %}</span></summary>
+  <div class="section-body">
+    <form method="post" action="/setup/lots/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="lot_id" value="{{ el.id if el else '' }}">
+      <div class="form-grid">
+        <label>Taxable Account
+          <select name="account_id" required>
+            {% for ta in taxable_accounts %}
+            <option value="{{ ta.id }}" {% if el and el.account_id == ta.id %}selected{% endif %}>{{ ta.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Ticker Symbol <input type="text" name="symbol" placeholder="VTI" value="{{ el.symbol if el else '' }}" required></label>
+        <label>Lot # / ID (optional, for dedup) <input type="text" name="lot_number" placeholder="e.g. LOT-2019-01" value="{{ el.lot_number if el and el.lot_number else '' }}"></label>
+        <label>Acquired Date <input type="date" name="acquired_date" value="{{ el.acquired_date.isoformat() if el else '' }}" required></label>
+        <label>Quantity (Shares) <input type="text" name="quantity" placeholder="100.5" value="{{ el.quantity if el else '' }}" required></label>
+        <label>Total Cost Basis (USD) <input type="text" name="cost_basis_usd" placeholder="22500.00" value="{{ el.cost_basis_usd if el else '' }}" required></label>
+        <label>Current Price/Share (optional) <input type="text" name="current_price_usd" placeholder="auto-computes value" value="{{ el.current_price_usd if el and el.current_price_usd else '' }}"></label>
+        <label>Current Market Value (USD) <input type="text" name="current_value_usd" placeholder="or leave blank if price given" value="{{ el.current_value_usd if el else '' }}"></label>
+      </div>
+      <button type="submit">{% if el %}Update Lot{% else %}Add Lot{% endif %}</button>
+      {% if el %}<a class="btn btn-secondary" href="/setup/lots">Cancel Edit</a>{% endif %}
+    </form>
+  </div>
+</details>
+
+<div class="actions">
+  <form method="get" action="/setup/lots" class="inline" data-auto-submit="select">
+    <select name="account_id">
+      <option value="">All Taxable Accounts</option>
+      {% for ta in taxable_accounts %}
+      <option value="{{ ta.id }}" {% if account_filter == ta.id %}selected{% endif %}>{{ ta.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="secondary small js-auto-hide">Filter</button>
+  </form>
+  {% if rows %}
+  <form method="post" action="/setup/lots/refresh-prices" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <button type="submit" class="secondary small">Refresh Live Prices &amp; Dividends (Yahoo)</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if rows %}
+<div id="lots-table" class="table-wrap mb-125">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Account</th>
+        <th>Symbol</th>
+        <th>Lot #</th>
+        <th>Acquired</th>
+        <th>Term</th>
+        <th class="num">Quantity</th>
+        <th class="num">Cost Basis</th>
+        <th class="num">Price</th>
+        <th class="num">Div Yield</th>
+        <th class="num">Market Value</th>
+        <th class="num">Gain / Loss</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in rows %}
+      {% set l = item.lot %}
+      <tr>
+        <td>{{ item.account_name }}</td>
+        <td><strong>{{ l.symbol }}</strong></td>
+        <td class="muted">{{ l.lot_number or '—' }}</td>
+        <td>{{ l.acquired_date }}</td>
+        <td><span class="badge {% if item.term == 'long' %}badge-ok{% endif %}">{{ item.term|upper }}</span></td>
+        <td class="num">{{ l.quantity }}</td>
+        <td class="num">{{ l.cost_basis_usd | money }}</td>
+        <td class="num">{% if l.current_price_usd %}{{ l.current_price_usd | money }}{% else %}—{% endif %}</td>
+        <td class="num">{% if l.dividend_yield is not none %}{{ l.dividend_yield | pct }}{% else %}—{% endif %}</td>
+        <td class="num"><strong>{{ l.current_value_usd | money }}</strong></td>
+        <td class="num {% if item.gain_usd >= 0 %}gain{% else %}loss{% endif %}">{{ item.gain_usd | money(signed=True) }}</td>
+        <td>
+          <a class="btn btn-secondary btn-small" href="/setup/lots?edit={{ l.id }}">Edit</a>
+          <form method="post" action="/setup/lots/{{ l.id }}/delete" class="inline" data-confirm="Delete tax lot {{ l.symbol }} ({{ l.quantity }} shares, acquired {{ l.acquired_date }})?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+            <button type="submit" class="danger small">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

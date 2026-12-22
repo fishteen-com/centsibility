@@ -1,0 +1,555 @@
+{% extends "base.html" %}
+{% block title %}Plan Overview — Centsibility{% endblock %}
+{% block content %}
+
+<div class="dash-header">
+  <h1>
+    Plan Overview
+    {% if summary %}
+    <span class="badge {% if summary.plan_verdict_tone == 'ok' %}badge-ok{% elif summary.plan_verdict_tone == 'err' %}badge-err{% endif %}">{{ summary.plan_verdict_label }}</span>
+    {% endif %}
+  </h1>
+  {% if bundle.deterministic %}
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/export/workbook.xlsx">Export .xlsx</a>
+    <a class="btn btn-secondary btn-small" href="/export/ledger.csv">Export .csv</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if bundle.error %}
+<div class="banner banner-warn">{{ bundle.error }}</div>
+{% elif not bundle.deterministic %}
+<div class="actions">
+  <span class="badge {% if readiness.db_ready %}badge-ok{% else %}badge-err{% endif %}">
+    Database: {% if readiness.db_ready %}Ready{% else %}Unavailable{% endif %}
+  </span>
+  <span class="badge {% if readiness.setup_ready %}badge-ok{% endif %}">
+    Setup: {{ readiness.setup_completed_steps }} / {{ readiness.setup_total_steps }} steps
+  </span>
+  <span class="badge {% if readiness.secrets_ready %}badge-ok{% endif %}">
+    Secrets: {{ readiness.secrets_count }} / {{ readiness.secrets_expected }} ready
+  </span>
+  <span class="badge">Data Source: {{ bundle.data_source_label }}</span>
+</div>
+
+<div class="card mb-1">
+  <div class="dc-banner-row">
+    <div>
+      <h2 class="m-0">Complete Your Plan Setup</h2>
+      <p class="muted mt-03 mb-075">
+        Centsibility runs exclusively on data you enter here—no placeholder numbers or external config
+        files are used. Complete the required steps below to unlock projections, tax modeling, and
+        simulations, or load a synthetic sample household to explore first.
+      </p>
+    </div>
+    <form method="post" action="/demo/load" class="inline" data-confirm="Load the synthetic sample household (Denver, CO)? You can edit or replace it anytime under Set Up.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <button type="submit" class="secondary small">Try with Sample Household</button>
+    </form>
+  </div>
+  {% if bundle.setup_progress %}
+  {% set p = bundle.setup_progress %}
+  <ul class="checklist">
+    <li>
+      <span>
+        <strong>1. Profile (Household, State, Social Security, Income &amp; ACA)</strong>
+        <span class="badge {% if p.profile_done %}badge-ok{% endif %}">
+          {% if p.profile_done %}Complete{% else %}Pending{% endif %}
+        </span>
+      </span>
+      <span>
+        <a class="btn btn-small" href="/setup/profile">{% if p.profile_done %}Edit Profile{% else %}Start Step 1{% endif %}</a>
+        <a class="btn btn-small btn-secondary" href="/setup/real-estate">Real Estate</a>
+      </span>
+    </li>
+    <li>
+      <span>
+        <strong>2. Accounts &amp; Balances</strong>
+        <span class="badge {% if p.accounts_done %}badge-ok{% endif %}">
+          {% if p.accounts_done %}Complete{% else %}Pending{% endif %}
+        </span>
+      </span>
+      <a class="btn btn-small" href="/setup/accounts">{% if p.accounts_done %}Edit{% else %}Add Accounts{% endif %}</a>
+    </li>
+    <li>
+      <span>
+        <strong>3. Taxable Cost Basis &amp; Lots</strong>
+        <span class="badge {% if p.lots_done %}badge-ok{% endif %}">
+          {% if p.lots_count > 0 %}{{ plural(p.lots_count, 'lot') }}{% elif not p.has_taxable_accounts %}Optional{% else %}Pending{% endif %}
+        </span>
+      </span>
+      <a class="btn btn-small btn-secondary" href="/setup/lots">Manage Lots</a>
+    </li>
+    <li>
+      <span>
+        <strong>4. Monthly Expense Estimate / Spending Budget</strong>
+        <span class="badge {% if p.spending_done %}badge-ok{% endif %}">
+          {% if p.spending_done %}Complete{% else %}Pending{% endif %}
+        </span>
+      </span>
+      <a class="btn btn-small" href="/setup/spending">{% if p.spending_done %}Edit{% else %}Enter Spending{% endif %}</a>
+    </li>
+  </ul>
+  {% endif %}
+</div>
+{% else %}
+
+{% if not readiness.db_ready or not readiness.secrets_ready %}
+<div class="banner banner-warn">
+  System check:
+  Database {% if readiness.db_ready %}Ready{% else %}Unavailable{% endif %} ·
+  Secrets {{ readiness.secrets_count }} / {{ readiness.secrets_expected }} ready.
+</div>
+{% endif %}
+
+<!-- SECTION 1: CURRENT STATE -->
+<div id="current-state" class="dash-section-label">
+  <span>Current State</span>
+  <span>Plan Year {{ summary.year1_year }}</span>
+</div>
+
+<div class="dash-kpi-grid">
+  <div class="kpi-card kpi-card-primary">
+    <div class="kpi-label"><span>Net Worth Today</span></div>
+    <div class="kpi-value">{{ summary.total_net_worth_usd | money }}</div>
+    <div class="kpi-sub">
+      Assets {{ summary.total_assets_usd | money }}
+      {% if summary.total_liabilities_usd > 0 %}
+      − Debt {{ summary.total_liabilities_usd | money }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label"><span>Starting Portfolio</span></div>
+    <div class="kpi-value">{{ summary.investable_portfolio_usd | money }}</div>
+    <div class="kpi-sub">
+      Liquid {{ summary.liquid_portfolio_usd | money }} · Retirement {{ summary.retirement_portfolio_usd | money }}
+    </div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">
+      <span>Cash Runway</span>
+      <span class="badge {% if summary.cash_status == 'ok' %}badge-ok{% elif summary.cash_status == 'err' %}badge-err{% endif %}">
+        {{ summary.cash_runway_months }} / {{ summary.target_buffer_months }} mo
+      </span>
+    </div>
+    <div class="kpi-value">{{ summary.cash_buffer_usd | money }}</div>
+    <div class="kpi-sub">At {{ summary.monthly_spending_usd | money }}/mo spending</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-label">
+      <span>{{ summary.year1_year }} Net Portfolio Draw</span>
+      <span class="badge badge-info">{{ summary.year1_implied_wr_pct | pct }} WR</span>
+    </div>
+    <div class="kpi-value">{{ summary.year1_total_withdrawals_usd | money }}</div>
+    <div class="kpi-sub">
+      Outflows {{ summary.year1_total_outflows_usd | money }} − Inflows {{ summary.year1_fixed_inflows_usd | money }}
+    </div>
+  </div>
+</div>
+
+<div class="dash-two-col">
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Net Worth by Bucket</h2>
+      <a href="/setup/accounts">Accounts &amp; Real Estate →</a>
+    </div>
+    {% if summary.net_worth_buckets %}
+    <svg class="stacked-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+      {% for s in summary.net_worth_buckets %}
+      <rect x="{{ s.bar_x }}" y="0" width="{{ s.bar_width }}" height="8" class="{{ s.color_class }}">
+        <title>{{ s.label }}: {{ s.amount_usd | money }} ({{ s.pct_of_total | pct }})</title>
+      </rect>
+      {% endfor %}
+    </svg>
+    <table class="compact-table">
+      <tbody>
+        {% for s in summary.net_worth_buckets %}
+        <tr>
+          <td>
+            <span class="swatch {{ s.color_class }}"></span><strong>{{ s.label }}</strong>
+            {% if s.note %}<span class="row-note">{{ s.note }}</span>{% endif %}
+          </td>
+          <td class="num">{{ s.amount_usd | money }}</td>
+          <td class="num muted">{{ s.pct_of_total | pct }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="row-total">
+          <td>Total Net Worth</td>
+          <td class="num">{{ summary.total_net_worth_usd | money }}</td>
+          <td class="num">100.00%</td>
+        </tr>
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>Portfolio Asset Mix</h2>
+      <a href="/portfolio">Portfolio &amp; Holdings →</a>
+    </div>
+    {% if summary.allocation_slices %}
+    <svg class="stacked-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+      {% for s in summary.allocation_slices %}
+      <rect x="{{ s.bar_x }}" y="0" width="{{ s.bar_width }}" height="8" class="{{ s.color_class }}">
+        <title>{{ s.label }}: {{ s.amount_usd | money }} ({{ s.pct_of_total | pct }})</title>
+      </rect>
+      {% endfor %}
+    </svg>
+    <table class="compact-table">
+      <tbody>
+        {% for s in summary.allocation_slices %}
+        <tr>
+          <td><span class="swatch {{ s.color_class }}"></span><strong>{{ s.label }}</strong></td>
+          <td class="num">{{ s.amount_usd | money }}</td>
+          <td class="num muted">{{ s.pct_of_total | pct }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="row-total">
+          <td>Investable Portfolio</td>
+          <td class="num">{{ summary.investable_portfolio_usd | money }}</td>
+          <td class="num">100.00%</td>
+        </tr>
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+</div>
+
+<div class="dash-two-col">
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>{{ summary.year1_year }} Spending &amp; Outflows</h2>
+      <a href="/setup/spending">Edit Spending →</a>
+    </div>
+    <table class="compact-table">
+      <tbody>
+        <tr>
+          <td>Essential Living</td>
+          <td class="num">{{ summary.year1_essential_living_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_essential_living_usd / 12) | money }}/mo</td>
+        </tr>
+        <tr>
+          <td>Discretionary Living</td>
+          <td class="num">{{ summary.year1_discretionary_living_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_discretionary_living_usd / 12) | money }}/mo</td>
+        </tr>
+        {% if summary.year1_work_expenses_usd > 0 %}
+        <tr>
+          <td>Work-Related Expenses <span class="row-note">Ends at retirement</span></td>
+          <td class="num">{{ summary.year1_work_expenses_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_work_expenses_usd / 12) | money }}/mo</td>
+        </tr>
+        {% endif %}
+        {% if summary.year1_dated_expenses_usd > 0 %}
+        <tr>
+          <td>Temporary Dated Expenses</td>
+          <td class="num">{{ summary.year1_dated_expenses_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_dated_expenses_usd / 12) | money }}/mo</td>
+        </tr>
+        {% endif %}
+        {% if summary.year1_primary_housing_usd > 0 %}
+        <tr>
+          <td>Primary Housing <span class="row-note">Mortgage P&amp;I, HELOC, Property Tax, Ins/Maint</span></td>
+          <td class="num">{{ summary.year1_primary_housing_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_primary_housing_usd / 12) | money }}/mo</td>
+        </tr>
+        {% endif %}
+        {% if summary.year1_neg_rental_cf_usd > 0 %}
+        <tr>
+          <td>Foreign Rental Shortfall</td>
+          <td class="num">{{ summary.year1_neg_rental_cf_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_neg_rental_cf_usd / 12) | money }}/mo</td>
+        </tr>
+        {% endif %}
+        <tr>
+          <td>Est. Fed + {{ bundle.config.household.state if bundle.config else 'State' }} Taxes</td>
+          <td class="num">{{ summary.year1_taxes_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_taxes_usd / 12) | money }}/mo</td>
+        </tr>
+        {% if summary.year1_aca_irmaa_usd > 0 %}
+        <tr>
+          <td>Net ACA / Medicare Part B + IRMAA</td>
+          <td class="num">{{ summary.year1_aca_irmaa_usd | money }}</td>
+          <td class="num muted">{{ (summary.year1_aca_irmaa_usd / 12) | money }}/mo</td>
+        </tr>
+        {% endif %}
+        <tr class="row-total">
+          <td>Total Cash Outflows</td>
+          <td class="num">{{ summary.year1_total_outflows_usd | money }}</td>
+          <td class="num">{{ summary.year1_monthly_outflows_usd | money }}/mo</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="dash-card">
+    <div class="dash-card-head">
+      <h2>How {{ summary.year1_year }} Is Funded</h2>
+      <a href="/ledger">Full Audit Ledger →</a>
+    </div>
+    <table class="compact-table">
+      <tbody>
+        <tr>
+          <td>Fixed Inflows <span class="row-note">Dividends, Treasury interest, rental CF, SS, RMDs</span></td>
+          <td class="num gain">{{ summary.year1_fixed_inflows_usd | money }}</td>
+        </tr>
+        <tr>
+          <td>Cash / Treasury Draw</td>
+          <td class="num">{{ summary.year1_draw_cash_usd | money }}</td>
+        </tr>
+        <tr>
+          <td>Taxable Brokerage Sales</td>
+          <td class="num">{{ summary.year1_draw_taxable_usd | money }}</td>
+        </tr>
+        <tr>
+          <td>Traditional IRA / 401(k) Discretionary</td>
+          <td class="num">{{ summary.year1_draw_traditional_usd | money }}</td>
+        </tr>
+        <tr>
+          <td>Roth / HSA Draw</td>
+          <td class="num">{{ summary.year1_draw_roth_hsa_usd | money }}</td>
+        </tr>
+        {% if summary.year1_shortfall_usd > 1 %}
+        <tr>
+          <td class="loss"><strong>Unfunded Shortfall</strong></td>
+          <td class="num loss"><strong>{{ summary.year1_shortfall_usd | money }}</strong></td>
+        </tr>
+        {% endif %}
+        <tr class="row-total">
+          <td>Total Funding (Inflows + Discretionary Draws)</td>
+          <td class="num">{{ (summary.year1_fixed_inflows_usd + summary.year1_discretionary_withdrawals_usd) | money }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- SECTION 2: NEXT STEPS -->
+<div id="next-steps" class="dash-section-label">
+  <span>Next Steps</span>
+  <span>Recommended Actions</span>
+</div>
+
+<div class="action-grid">
+  <!-- 1. Cash Buffer / Withdrawal Action -->
+  {% set wp = summary.withdrawal_plan %}
+  <div class="action-card {% if summary.withdrawal_needed %}tone-action{% else %}tone-ok{% endif %}">
+    <div class="action-card-top">
+      <span class="action-title">1. Cash Buffer &amp; Withdrawal</span>
+      {% if summary.withdrawal_needed %}
+      <span class="badge">Top-Up Needed</span>
+      {% else %}
+      <span class="badge badge-ok">Funded</span>
+      {% endif %}
+    </div>
+    {% if summary.withdrawal_needed %}
+    <div class="action-metric">Raise {{ wp.target_net_cash_to_raise_usd | money }}</div>
+    <div class="action-body">
+      Runway is <strong>{{ wp.current_runway_months }} mo</strong> vs. {{ wp.target_buffer_months }}-month target
+      ({{ wp.target_cash_usd | money }}).
+      {% if summary.withdrawal_lot_count > 0 %}
+      Suggested ticket: sell <strong>{{ wp.total_gross_proceeds_usd | money }}</strong> across
+      {{ plural(summary.withdrawal_lot_count, 'lot') }} (est. {{ wp.est_total_tax_delta_usd | money }} Fed+CA tax).
+      {% else %}
+      Add taxable lots to build an exact lot-by-lot trade ticket.
+      {% endif %}
+    </div>
+    <div class="action-footer">
+      <span class="muted">Post-sale: {{ wp.post_sale_runway_months }} mo</span>
+      <a class="action-link" href="/withdrawals">Open Trade Ticket →</a>
+    </div>
+    {% else %}
+    <div class="action-metric gain">No Sale Needed</div>
+    <div class="action-body">
+      Current cash ({{ wp.current_cash_usd | money }}) covers <strong>{{ wp.current_runway_months }} months</strong>,
+      above your {{ wp.target_buffer_months }}-month buffer target ({{ wp.target_cash_usd | money }}).
+    </div>
+    <div class="action-footer">
+      <span class="muted">Buffer healthy</span>
+      <a class="action-link" href="/withdrawals">Model Custom Sale →</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- 2. Roth Conversion Action -->
+  <div class="action-card {% if summary.roth_conversion_usd > 0 %}tone-action{% else %}tone-ok{% endif %}">
+    <div class="action-card-top">
+      <span class="action-title">2. {{ summary.year1_year }} Roth Conversion</span>
+      {% if summary.roth_conversion_usd > 0 %}
+      <span class="badge badge-info">Before Dec 31</span>
+      {% elif not summary.roth_ladder_enabled %}
+      <span class="badge">Disabled</span>
+      {% else %}
+      <span class="badge badge-ok">$0 Room</span>
+      {% endif %}
+    </div>
+    {% if summary.roth_conversion_usd > 0 %}
+    <div class="action-metric">Convert {{ summary.roth_conversion_usd | money }}</div>
+    <div class="action-body">
+      Convert Traditional IRA/401(k) funds to Roth IRA to start a 5-year ladder tranche unlocking in
+      <strong>{{ summary.year1_year + 5 }}</strong>.
+      {% if summary.roth_conversion_limiter %}
+      <br>Capped by: <strong>{{ summary.roth_conversion_limiter }}</strong>.
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="action-metric">Convert $0.00</div>
+    <div class="action-body">
+      No Roth conversion scheduled for {{ summary.year1_year }}.
+      {% if summary.roth_conversion_limiter %}
+      Binding limiter: <strong>{{ summary.roth_conversion_limiter }}</strong>.
+      {% elif not summary.roth_ladder_enabled %}
+      Enable the Roth ladder under Profile → Strategy &amp; Assumptions to model conversions.
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="action-footer">
+      <span class="muted">5-yr ladder strategy</span>
+      <a class="action-link" href="/aca-roth">View ACA &amp; Roth →</a>
+    </div>
+  </div>
+
+  <!-- 3. ACA MAGI / Tax Guardrail -->
+  <div class="action-card {% if summary.aca_hit_cliff %}tone-err{% elif summary.aca_pre65_active and summary.aca_headroom_to_target_usd == 0 %}tone-warn{% else %}tone-ok{% endif %}">
+    <div class="action-card-top">
+      <span class="action-title">3. {{ summary.year1_year }} ACA MAGI Headroom</span>
+      {% if summary.aca_pre65_active %}
+        {% if summary.aca_hit_cliff %}
+        <span class="badge badge-err">400% Cliff</span>
+        {% else %}
+        <span class="badge badge-ok">{{ summary.aca_fpl_ratio | pct }} FPL</span>
+        {% endif %}
+      {% else %}
+      <span class="badge badge-ok">Medicare / Off-ACA</span>
+      {% endif %}
+    </div>
+    {% if summary.aca_pre65_active %}
+    <div class="action-metric {% if summary.aca_hit_cliff %}loss{% else %}gain{% endif %}">
+      {{ summary.aca_headroom_to_cliff_usd | money }} to Cliff
+    </div>
+    <div class="action-body">
+      <svg class="gauge-svg" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
+        <rect x="0" y="3" width="100" height="8" rx="3" class="gauge-track" />
+        <rect x="0" y="3" width="{{ summary.aca_bar_pct }}" height="8" rx="3"
+          class="{% if summary.aca_hit_cliff %}gauge-fill-err{% elif summary.aca_headroom_to_target_usd == 0 %}gauge-fill-warn{% else %}gauge-fill-ok{% endif %}" />
+        <line x1="{{ summary.aca_target_marker_pct }}" y1="1" x2="{{ summary.aca_target_marker_pct }}" y2="13" class="gauge-marker" />
+      </svg>
+      <div class="gauge-meta">
+        <span>MAGI {{ summary.aca_magi_usd | money }}</span>
+        <span>400% Cliff {{ summary.aca_cliff_400_usd | money }}</span>
+      </div>
+      Target headroom: <strong>{{ summary.aca_headroom_to_target_usd | money }}</strong> ·
+      PTC subsidy: <strong>{{ summary.aca_ptc_subsidy_usd | money }}/yr</strong>
+    </div>
+    <div class="action-footer">
+      <span class="muted">Net premium: {{ summary.aca_net_premium_usd | money }}/yr</span>
+      <a class="action-link" href="/aca-roth">Inspect Subsidies →</a>
+    </div>
+    {% else %}
+    <div class="action-metric">{{ summary.aca_magi_usd | money }} MAGI</div>
+    <div class="action-body">
+      No pre-65 Covered California enrollees in {{ summary.year1_year }}. Focus shifts to Federal
+      bracket optimization and Medicare IRMAA thresholds.
+    </div>
+    <div class="action-footer">
+      <span class="muted">ACA inactive</span>
+      <a class="action-link" href="/ledger">View Tax Ledger →</a>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if summary.alerts %}
+<div class="alert-strip">
+  {% for al in summary.alerts %}
+  <div class="alert-pill sev-{{ al.severity }}">
+    <div class="alert-pill-head">
+      <span>{{ al.title }}</span>
+      <a class="action-link" href="{{ al.href }}">{{ al.link_label }} →</a>
+    </div>
+    <div class="alert-pill-detail">{{ al.detail }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- SECTION 3: UPCOMING MILESTONES -->
+{% if summary.milestones %}
+<div id="milestones" class="dash-section-label">
+  <span>Upcoming Milestones</span>
+  <span>Key Inflection Points</span>
+</div>
+<div class="milestone-grid">
+  {% for m in summary.milestones %}
+  <div class="milestone-card">
+    <div class="milestone-year">
+      <span>{{ m.year }}</span>
+      <span class="muted">{% if m.years_away == 0 %}This yr{% else %}in {{ m.years_away }}y{% endif %} · {{ m.category }}</span>
+    </div>
+    <div class="milestone-title">{{ m.title }}</div>
+    <div class="milestone-detail">{{ m.detail }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- SECTION 4: LONG-TERM PLAN HEALTH -->
+<div id="plan-health" class="dash-section-label">
+  <span>Long-Term Plan Health</span>
+  <span>Multi-Decade Outlook</span>
+</div>
+<div class="health-grid">
+  <a class="health-card" href="/simulations">
+    <div class="muted">Monte Carlo Success ({{ bundle.monte_carlo.paths }} paths)</div>
+    <div class="health-stat {% if bundle.monte_carlo.success_rate >= 0.90 %}gain{% elif bundle.monte_carlo.success_rate < 0.75 %}loss{% endif %}">
+      {{ bundle.monte_carlo.success_rate | pct }}
+    </div>
+    <div class="kpi-sub">P50 Real {{ bundle.monte_carlo.p50_ending_real_usd | money }} · P10 {{ bundle.monte_carlo.p10_ending_real_usd | money }}</div>
+  </a>
+
+  <a class="health-card" href="/simulations">
+    <div class="muted">Shiller 1871+ Success ({{ bundle.shiller.cohort_count }} cohorts)</div>
+    <div class="health-stat {% if bundle.shiller.success_rate >= 0.90 %}gain{% elif bundle.shiller.success_rate < 0.75 %}loss{% endif %}">
+      {{ bundle.shiller.success_rate | pct }}
+    </div>
+    <div class="kpi-sub">Worst cohort: {{ bundle.shiller.worst_cohort.start_year }}–{{ bundle.shiller.worst_cohort.end_year }}</div>
+  </a>
+
+  <a class="health-card" href="/aca-roth">
+    <div class="muted">400% FPL ACA Cliff Years</div>
+    <div class="health-stat {% if bundle.deterministic.years_with_aca_cliff > 0 %}loss{% else %}gain{% endif %}">
+      {{ bundle.deterministic.years_with_aca_cliff }}
+    </div>
+    <div class="kpi-sub">Lifetime Fed+CA Tax: {{ (bundle.deterministic.total_fed_tax_usd + bundle.deterministic.total_ca_tax_usd) | money }}</div>
+  </a>
+
+  <a class="health-card" href="/ledger">
+    <div class="muted">Ending Net Worth ({{ bundle.deterministic.rows[-1].year }})</div>
+    <div class="health-stat gain">{{ bundle.deterministic.ending_net_worth_usd | money }}</div>
+    <div class="kpi-sub">Portfolio {{ bundle.deterministic.ending_portfolio_usd | money }} + Home {{ bundle.deterministic.rows[-1].ending_home_equity_usd | money }}</div>
+  </a>
+</div>
+
+<div class="dash-footer">
+  <span>
+    Data Source: {{ bundle.data_source_label }}
+    {% if summary.last_updated_date %}
+    · Last updated {{ summary.last_updated_date }}
+    {% if summary.is_stale %}<span class="badge">Refresh due ({{ summary.days_since_update }}d ago)</span>{% endif %}
+    {% endif %}
+  </span>
+  <span>
+    <a href="/portfolio">Refresh Prices</a> ·
+    <a href="/setup/backup">Backup JSON</a> ·
+    <a href="/methodology">Methodology</a>
+  </span>
+</div>
+
+{% endif %}
+{% endblock %}

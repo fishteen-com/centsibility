@@ -1,0 +1,68 @@
+[project]
+name = "centsibility"
+version = "0.2.1"
+description = "Self-hosted, privacy-first retirement withdrawal planner and spending analyzer"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "argon2-cffi>=23.1",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "itsdangerous>=2.2",
+    "jinja2>=3.1",
+    # Pin <2.2 so prebuilt Linux x86_64 wheels keep SSE2 baseline for older CPUs/VMs
+    "numpy>=2.1,<2.2",
+    "openpyxl>=3.1.5",
+    "pydantic>=2.10",
+    "python-multipart>=0.0.12",
+    "pyyaml>=6.0.2",
+    "tzdata>=2024.1",
+    "uvicorn[standard]>=0.30",
+]
+
+[project.urls]
+Homepage = "https://github.com/fishteen-com/centsibility"
+Repository = "https://github.com/fishteen-com/centsibility"
+Issues = "https://github.com/fishteen-com/centsibility/issues"
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.11",
+    "pytest>=8",
+    "ruff>=0.6",
+    "types-PyYAML>=6.0.12",
+    "types-openpyxl>=3.1.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/centsibility"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+markers = [
+    "simulation: multi-decade deterministic, Shiller backtest, and Monte Carlo tests",
+    "export: Excel (.xlsx) and CSV workbook export tests",
+    "docker: end-to-end tests against the running local Docker Compose stack",
+    "network: opt-in live Yahoo Finance public ticker/FX smoke tests",
+]
+addopts = "-m 'not docker and not network'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+explicit_package_bases = true
+check_untyped_defs = true
+ignore_missing_imports = true

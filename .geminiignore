@@ -1,0 +1,27 @@
+# Block Gemini / Antigravity from ever reading real financial data or secrets
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.csv
+*.ofx
+*.qfx
+*.pdf
+*.xlsx
+centsibility_backup.json
+*backup*.json
+
+.env
+.env.*
+!.env.example
+
+config.yaml
+config.local.yaml
+*.local.yaml
+!config.example.yaml
+
+/srv/
+/data/
+dev_data/
+secrets/

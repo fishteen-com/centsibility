@@ -1,0 +1,71 @@
+services:
+  # Optional companion service (start only with `docker compose --profile actual up -d`)
+  actual-server:
+    profiles: ["actual"]
+    image: docker.io/actualbudget/actual-server:latest
+    container_name: actual-server
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:5006:5006"
+    volumes:
+      - ${FINANCE_DATA_DIR:-/data/centsibility}/actual-data:/data:rw
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    networks:
+      - finance_internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:5006/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  centsibility:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: centsibility
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - CENTSIBILITY_DB_PATH=/data/app/centsibility.db
+      - SECRETS_DIR=/run/secrets
+      - SECURE_COOKIES=${SECURE_COOKIES:-true}
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      - TZ=${TZ:-America/Los_Angeles}
+    volumes:
+      - ${FINANCE_DATA_DIR:-/data/centsibility}/app:/data/app:rw
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
+    secrets:
+      - ui_passphrase_hash
+      - session_secret
+    networks:
+      - finance_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  finance_internal:
+    driver: bridge
+
+secrets:
+  ui_passphrase_hash:
+    file: ${FINANCE_DATA_DIR:-/data/centsibility}/secrets/ui_passphrase_hash.txt
+  session_secret:
+    file: ${FINANCE_DATA_DIR:-/data/centsibility}/secrets/session_secret.txt

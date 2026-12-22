@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_glossary.html" import col_tip, column_guide %}
+{% block title %}Foreign Rental & IRC §988 — Centsibility{% endblock %}
+{% block content %}
+<h1>Out-of-Country Rental Property: Cash Flow, Dual ADS &amp; IRC §988</h1>
+
+<div class="banner">
+  <strong>Cash Flow vs. Taxable Income:</strong> Foreign rental <strong>Net Cash Flow</strong> deducts
+  full mortgage P&amp;I, OpEx, and local foreign tax (no depreciation). <strong>Schedule E</strong>
+  deducts mortgage interest only plus dual straight-line ADS depreciation (30-yr Federal vs. 40-yr CA).
+  Edit property assumptions under <a href="/setup/real-estate#rentals">Set Up → Real Estate</a>.
+</div>
+
+{% if bundle.error %}
+<div class="banner banner-warn">{{ bundle.error }}</div>
+{% elif not bundle.deterministic %}
+<div class="banner banner-warn">Complete your plan setup on the <a href="/">Dashboard</a> to view foreign rental projections.</div>
+{% else %}
+{% set sec988_rows = bundle.deterministic.rows | selectattr('sec988_warnings') | list %}
+{% if sec988_rows %}
+<div class="banner banner-warn">
+  <strong>IRC §988 FX Alert ({{ plural(sec988_rows | length, 'year') }}):</strong>
+  Foreign mortgage principal repayments trigger reportable ordinary FX gain/loss exceeding your
+  warning threshold in {{ sec988_rows[0].year }}–{{ sec988_rows[-1].year }}.
+  Affected rows are tagged <code>§988</code> below.
+</div>
+{% endif %}
+<div class="table-wrap">
+  <table class="sortable">
+    <thead>
+      <tr>
+        <th>Year</th>
+        <th class="num">{{ col_tip('net-cf', 'Net Cash Flow (USD)', 'Actual cash flow converted to USD: (Effective Rent − Mortgage P&I − OpEx − Foreign Income Tax) × FX.', '/setup/real-estate#rentals') }}</th>
+        <th class="num">{{ col_tip('sched-e-fed', 'Sched E Fed (30-yr ADS)', 'Reportable US Federal Schedule E net rental income after 30-yr ADS building depreciation and Federal Form 8582 PAL rules.') }}</th>
+        <th class="num">{{ col_tip('sched-e-ca', 'Sched E CA (40-yr ADS)', 'Reportable California Schedule E net rental income after 40-yr FTB non-conformity ADS depreciation and CA PAL rules.') }}</th>
+        <th class="num">{{ col_tip('pal-fed', 'PAL Carryfwd Fed', 'Suspended Federal Form 8582 Passive Activity Losses carried forward to offset future passive income or release on sale.') }}</th>
+        <th class="num">{{ col_tip('pal-ca', 'PAL Carryfwd CA', 'Suspended California Passive Activity Losses tracked independently due to the 30-yr vs. 40-yr ADS depreciation spread.') }}</th>
+        <th class="num">{{ col_tip('sec988', 'IRC §988 FX Gain/Loss', 'Ordinary US taxable FX gain or loss realized when repaying foreign-currency mortgage principal at a different FX rate than origination.') }}</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in bundle.deterministic.rows %}
+      <tr>
+        <td>{{ r.year }}</td>
+        <td class="num">{{ r.foreign_rental_net_cf_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_sched_e_fed_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_sched_e_ca_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_pal_fed_usd | money }}</td>
+        <td class="num">{{ r.foreign_rental_pal_ca_usd | money }}</td>
+        <td class="num {% if r.sec988_fx_gain_loss_usd > 0 %}gain{% elif r.sec988_fx_gain_loss_usd < 0 %}loss{% endif %}">
+          {{ r.sec988_fx_gain_loss_usd | money(signed=True) }}
+        </td>
+        <td>
+          {% if r.sec988_warnings %}
+          <span class="badge" title="{{ r.sec988_warnings | join(' | ') }}">§988</span>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{{ column_guide([
+  {'key': 'net-cf', 'label': 'Net Cash Flow (USD)', 'desc': 'Actual annual rental cash flow translated at projected FX. Positive cash flow reduces needed portfolio withdrawals; negative cash flow adds to cash spending.', 'formula': '(Effective Rent − P&I − OpEx − Foreign Tax) × FX', 'href': '/setup/real-estate#rentals', 'link_text': 'Edit Rentals →'},
+  {'key': 'sched-e-fed', 'label': 'Sched E Fed (30-yr ADS)', 'desc': 'Federal Schedule E taxable net income (uses mortgage interest only and 30-yr straight-line ADS depreciation on building value for post-2017 properties). Losses are suspended under Form 8582 until passive income or sale.', 'formula': '(Rent − Interest − OpEx) × FX − Fed ADS Depr − PAL Applied'},
+  {'key': 'sched-e-ca', 'label': 'Sched E CA (40-yr ADS)', 'desc': 'California FTB does not conform to TCJA 30-yr foreign ADS and requires 40-yr straight-line ADS depreciation, creating a lower deduction and higher CA taxable income than Federal.'},
+  {'key': 'pal-fed', 'label': 'PAL Carryfwd Fed', 'desc': 'Cumulative suspended Federal Form 8582 Passive Activity Losses available to offset future positive Schedule E income or fully release on disposition.'},
+  {'key': 'pal-ca', 'label': 'PAL Carryfwd CA', 'desc': 'Cumulative suspended California Passive Activity Losses tracked separately from Federal PAL.'},
+  {'key': 'sec988', 'label': 'IRC §988 FX Gain/Loss', 'desc': 'Paying down a foreign-currency mortgage triggers ordinary (non-capital-gain) US FX gain if the foreign currency weakened since loan origination, or ordinary loss if it strengthened.', 'formula': 'Principal_Native × (Origination_FX − Payment_FX)'}
+]) }}
+{% endif %}
+{% endblock %}

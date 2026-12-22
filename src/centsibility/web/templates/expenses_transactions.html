@@ -1,0 +1,961 @@
+{% extends "base.html" %}
+{% block title %}Cash Flow: Transactions — Centsibility{% endblock %}
+{% block content %}
+<div class="dash-header">
+  <h1>Transactions</h1>
+  <div class="dash-header-actions">
+    <a class="btn btn-secondary btn-small" href="/expenses/categories">Categories</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/trips">Trips</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/summary{% if selected_year != 'all' %}?year={{ selected_year }}{% endif %}">Annual Report</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/export/transactions.csv{% if return_qs %}?{{ return_qs }}{% endif %}">Export CSV</a>
+    <a class="btn btn-secondary btn-small" href="/expenses/import">Import &amp; Rules</a>
+  </div>
+</div>
+
+{% if rule_suggestion %}
+<div class="card mb-125 card-accent">
+  <div class="dc-banner-row mb-075">
+    <div>
+      <strong>Create Auto-Rule?</strong>
+      Found <strong>{{ plural(rule_suggestion.matching_count, 'other matching row') }}</strong>
+      (${{ rule_suggestion.matching_total_usd }}) matching <code>{{ rule_suggestion.pattern }}</code>.
+      Apply
+      {% if rule_suggestion.direction == 'withdrawal' %}
+      <strong>{{ rule_suggestion.expense_type or 'this tag' }}</strong>
+      {% if rule_suggestion.eligible_expense %}<span class="badge badge-info">{{ rule_suggestion.eligible_expense }}</span>{% endif %}
+      {% else %}
+      <strong>{{ rule_suggestion.deposit_type or 'this deposit tag' }}</strong>
+      {% if rule_suggestion.eligible_deposit %}<span class="badge badge-ok">{{ rule_suggestion.eligible_deposit }}</span>{% endif %}
+      {% endif %}
+      to all matching rows and save as an auto-rule?
+    </div>
+  </div>
+  <form method="post" action="/expenses/transactions/save-rule" class="row m-0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="return_qs" value="{{ return_qs }}">
+    <input type="hidden" name="name" value="{{ rule_suggestion.name }}">
+    <input type="hidden" name="priority" value="60">
+    <input type="hidden" name="source_bank" value="{{ rule_suggestion.source_bank }}">
+    <input type="hidden" name="account_kind" value="{{ rule_suggestion.account_kind }}">
+    <input type="hidden" name="direction" value="{{ rule_suggestion.direction }}">
+    <input type="hidden" name="expense_type" value="{{ rule_suggestion.expense_type }}">
+    <input type="hidden" name="eligible_expense" value="{{ rule_suggestion.eligible_expense }}">
+    <input type="hidden" name="deposit_type" value="{{ rule_suggestion.deposit_type }}">
+    <input type="hidden" name="eligible_deposit" value="{{ rule_suggestion.eligible_deposit }}">
+    <input type="hidden" name="apply_to_all_matching" value="true">
+    {% if rule_suggestion.existing_rule_id %}
+    <input type="hidden" name="rule_id" value="{{ rule_suggestion.existing_rule_id }}">
+    {% endif %}
+    <label>Match Pattern
+      <input type="text" name="pattern" value="{{ rule_suggestion.pattern }}" required>
+    </label>
+    <label class="check-row">
+      <input type="checkbox" name="include_manual" value="true">
+      Also overwrite previously manual-edited rows
+    </label>
+    <button type="submit" class="small">Save Rule &amp; Apply to {{ plural(rule_suggestion.matching_count, 'Row') }}</button>
+    <button type="submit" formaction="/expenses/transactions/apply-similar" name="save_rule" value="false" class="secondary small">Apply Only (No Rule)</button>
+    <a class="btn btn-secondary btn-small" href="/expenses/transactions{% if return_qs %}?{{ return_qs }}{% endif %}">Dismiss</a>
+  </form>
+</div>
+{% endif %}
+
+{% for dc in active_dc_summaries %}
+<div class="banner banner-warn">
+  <div class="dc-banner-row">
+    <div>
+      <strong>Double-Count Guard ({{ dc.tax_year }}{% if dc.flagged_issuers %} — {{ dc.flagged_issuers | join(', ') }}{% endif %}):</strong>
+      Found {{ plural(dc.flagged_count, 'checking CC autopay') }}
+      (<strong>{{ dc.flagged_total_usd | money }}</strong>) for issuer(s) with imported credit-card
+      statements in {{ dc.tax_year }} that did not exact-match a card payment line.
+      Exclude duplicates (or click Keep if this is a second non-imported card).
+    </div>
+    <div class="actions m-0">
+      <a class="btn btn-secondary btn-small" href="/expenses/transactions?year={{ dc.tax_year }}&amp;eligible=FlaggedDoubleCount">View Flagged</a>
+      <form method="post" action="/expenses/transactions/match-cc" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="return_qs" value="{{ return_qs }}">
+        <button type="submit" class="secondary small">Auto-Match Exact Payments</button>
+      </form>
+      <form method="post" action="/expenses/transactions/double-count/exclude" class="inline" data-confirm="Exclude all {{ dc.flagged_count }} flagged checking CC autopay row(s) for {{ dc.tax_year }} (set Spend Type = Excluded)?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="tax_year" value="{{ dc.tax_year }}">
+        <input type="hidden" name="return_qs" value="{{ return_qs }}">
+        <button type="submit" class="small">Exclude {{ dc.flagged_count }} Flagged</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">Filtered Rows</div>
+    <div class="stat">{{ total_count }}</div>
+    <div class="muted">Page {{ page }} of {{ total_pages }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Filtered Outflows</div>
+    <div class="stat">{{ sum_withdrawals_usd | money }}</div>
+    <div class="muted">
+      {% if selected_year != 'all' and not date_from and not date_to and not selected_trip %}
+      {{ (sum_withdrawals_usd / 12) | money }}/mo avg (÷12 for {{ selected_year }})
+      {% elif total_count > 0 %}
+      Across {{ plural(total_count, 'filtered row') }}
+      {% else %}
+      No matching rows
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted">Filtered Inflows / Credits</div>
+    <div class="stat gain">{{ sum_deposits_usd | money }}</div>
+    <div class="muted">Includes income, transfers &amp; refunds</div>
+  </div>
+  <div class="card">
+    <div class="muted">Needs Review ({% if selected_year == 'all' %}Filtered{% else %}{{ selected_year }}{% endif %})</div>
+    <div id="kpi-unreviewed-count" class="stat {% if unreviewed_count > 0 %}loss{% else %}gain{% endif %}">{{ unreviewed_count }}</div>
+    <div class="muted">
+      {% if unreviewed_count > 0 %}
+      <a href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Unreviewed">Filter Needs Review</a>
+      {% else %}
+      All filtered rows reviewed
+      {% endif %}
+      {% if total_unreviewed_all_years > unreviewed_count %}
+      <div>
+        {% if other_years_unreviewed and selected_year != 'all' %}
+        Other years:
+        {% for uyr, ucnt in other_years_unreviewed %}
+        <a href="/expenses/transactions?year={{ uyr }}&amp;eligible=Unreviewed">{{ uyr }} ({{ ucnt }})</a>{% if not loop.last %}, {% endif %}
+        {% endfor %}
+        {% else %}
+        <a href="/expenses/transactions?year=all&amp;eligible=Unreviewed">{{ total_unreviewed_all_years }} needs review across all filters</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if unmatched_cc_groups %}
+<details id="cc-payments" class="section-card" open>
+  <summary>
+    <span>Card Payment Match — Review &amp; Match Against Card Statements</span>
+    <span class="badge badge-info">{{ plural(unmatched_cc_count, 'payment') }} · {{ unmatched_cc_total_usd | money }}</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/expenses/transactions/cc/apply-decisions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="return_qs" value="{{ return_qs }}">
+      <div class="dc-banner-row mb-075">
+        <p class="muted m-0">
+          Each checking payment is compared to your imported credit-card CSVs below.
+          <strong>Matched card payments</strong> are pre-selected as <strong>Exclude as Transfer</strong>
+          (spending comes from the itemized card charges).
+          For a <strong>2nd card with no CSV</strong>, pick <strong>Count as Spending</strong>, then click
+          <strong>Save &amp; Apply Decisions</strong>.
+        </p>
+        <button type="submit" class="small">Save &amp; Apply Decisions</button>
+      </div>
+
+      {% for cg in unmatched_cc_groups %}
+      <div class="cc-issuer-card">
+        <div class="cc-issuer-head">
+          <div class="cc-issuer-title">
+            <strong>{{ cg.issuer_label }}</strong>
+            <span class="badge badge-info">{{ plural(cg.tx_count, 'checking payment') }} · {{ cg.total_usd | money }}</span>
+            {% if cg.has_imported_card_csv %}
+            <span class="badge badge-ok">
+              CSV Imported{% if cg.imported_card_accounts %}: {{ cg.imported_card_accounts | join(', ') }}{% endif %}
+            </span>
+            {% if cg.exact_match_count > 0 %}
+            <span class="badge badge-ok">{{ cg.exact_match_count }} exact matched</span>
+            {% endif %}
+            {% if cg.possible_match_count > 0 %}
+            <span class="badge badge-info">{{ cg.possible_match_count }} possible match</span>
+            {% endif %}
+            {% if cg.likely_second_card_count > 0 %}
+            <span class="badge badge-warn">{{ cg.likely_second_card_count }} likely 2nd card</span>
+            {% endif %}
+            {% else %}
+            <span class="badge badge-muted">No Card CSV Imported</span>
+            {% endif %}
+          </div>
+          <div class="cc-issuer-tools">
+            {% if cg.likely_second_card_count > 0 %}
+            <button type="button" class="secondary small"
+              data-cc-preset-issuer="{{ cg.issuer_key }}"
+              data-cc-preset-status="likely_second_card"
+              data-cc-preset-value="count_discretionary">Mark {{ cg.likely_second_card_count }} Unmatched as 2nd Card</button>
+            {% endif %}
+            {% if cg.has_imported_card_csv %}
+            <button type="button" class="secondary small"
+              data-cc-preset-issuer="{{ cg.issuer_key }}"
+              data-cc-preset-status="all"
+              data-cc-preset-value="exclude">Mark All as Transfer</button>
+            {% else %}
+            <button type="button" class="secondary small"
+              data-cc-preset-issuer="{{ cg.issuer_key }}"
+              data-cc-preset-status="all"
+              data-cc-preset-value="count_discretionary">Mark All as Spending</button>
+            <a class="btn btn-secondary btn-small" href="/expenses/import">Import CSV</a>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Checking Payment &amp; Matched Credit Card Charges</th>
+                <th class="num">Amount</th>
+                <th>Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in cg.rows %}
+              {% set btx = row.tx %}
+              {% set ce = row.cycle_evidence %}
+              {% set lbl_id = 'cc-lbl-' ~ cg.issuer_key ~ '-' ~ loop.index %}
+              <tr>
+                <td>{{ btx.tx_date }}</td>
+                <td class="cc-pay-cell">
+                  <div>
+                    <strong>{{ btx.description }}</strong>
+                    <span class="muted">({{ btx.account_name }})</span>
+                  </div>
+
+                  {% if row.match_status == 'exact_payment' %}
+                  <div class="cc-match-box cc-match-exact">
+                    <div>
+                      <span class="badge badge-ok">Matched to {{ row.matched_card_account }}</span>
+                      <span>
+                        Card payment {{ row.matched_payment_date }} · {{ row.matched_payment_desc }}
+                        (<strong>{{ row.matched_payment_usd | money }}</strong>)
+                      </span>
+                    </div>
+                    {% if ce %}
+                    <details class="cc-charges-details">
+                      <summary>
+                        {{ plural(ce.charge_count, 'card charge') }}
+                        ({{ ce.window_start }} to {{ ce.window_end }}) ·
+                        <strong>{{ ce.net_charges_usd | money }}</strong>{% if ce.is_exact_sum %} · <em>exact statement match</em>{% endif %}{% if ce.category_breakdown %} — {% for cname, camt in ce.category_breakdown %}{{ cname }} {{ camt | money }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+                      </summary>
+                      <table class="cc-charges-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Card Merchant</th>
+                            <th>Category</th>
+                            <th class="num">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {% for ch in ce.charges %}
+                          <tr>
+                            <td>{{ ch.tx_date }}</td>
+                            <td>{{ ch.description }}</td>
+                            <td class="muted">{{ ch.expense_type }}</td>
+                            <td class="num">{% if ch.is_refund %}−{% endif %}{{ ch.amount_usd | money }}</td>
+                          </tr>
+                          {% endfor %}
+                        </tbody>
+                      </table>
+                    </details>
+                    {% endif %}
+                  </div>
+
+                  {% elif row.match_status == 'possible_cycle' and ce %}
+                  <div class="cc-match-box cc-match-possible">
+                    <div>
+                      <span class="badge badge-info">Possible match on {{ ce.card_account_name }}</span>
+                      <span>No exact payment line in CSV, but card charges match this amount.</span>
+                      {% if row.nearby_payment_hint %}
+                      <span class="muted">({{ row.nearby_payment_hint }})</span>
+                      {% endif %}
+                    </div>
+                    <details class="cc-charges-details">
+                      <summary>
+                        {{ plural(ce.charge_count, 'card charge') }}
+                        ({{ ce.window_start }} to {{ ce.window_end }}) ·
+                        <strong>{{ ce.net_charges_usd | money }}</strong>{% if ce.is_exact_sum %} · <em>exact charge sum</em>{% endif %}{% if ce.category_breakdown %} — {% for cname, camt in ce.category_breakdown %}{{ cname }} {{ camt | money }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+                      </summary>
+                      <table class="cc-charges-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Card Merchant</th>
+                            <th>Category</th>
+                            <th class="num">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {% for ch in ce.charges %}
+                          <tr>
+                            <td>{{ ch.tx_date }}</td>
+                            <td>{{ ch.description }}</td>
+                            <td class="muted">{{ ch.expense_type }}</td>
+                            <td class="num">{% if ch.is_refund %}−{% endif %}{{ ch.amount_usd | money }}</td>
+                          </tr>
+                          {% endfor %}
+                        </tbody>
+                      </table>
+                    </details>
+                  </div>
+
+                  {% elif row.match_status == 'likely_second_card' %}
+                  <div class="cc-match-box cc-match-second">
+                    <span class="badge badge-warn">Likely 2nd {{ row.issuer_label }} Card</span>
+                    <span>
+                      No matching {{ btx.withdrawals_usd | money }} payment or charge cycle found on
+                      {{ cg.imported_card_accounts | join(', ') }}.
+                    </span>
+                    {% if row.nearby_payment_hint %}
+                    <div class="muted">{{ row.nearby_payment_hint }}</div>
+                    {% endif %}
+                  </div>
+
+                  {% else %}
+                  <div class="cc-match-box cc-match-none">
+                    <span class="badge badge-muted">No {{ row.issuer_label }} CSV</span>
+                    <span>
+                      Not itemized via CSV — select <strong>Count as Spending</strong> to track
+                      directly from checking, or import the card CSV.
+                    </span>
+                  </div>
+                  {% endif %}
+                </td>
+                <td class="num"><strong>{{ btx.withdrawals_usd | money }}</strong></td>
+                <td class="cc-decision-cell">
+                  <input type="hidden" name="cc_tx_id" value="{{ btx.id }}">
+                  <select class="tx-select" name="cc_action"
+                    data-cc-issuer="{{ cg.issuer_key }}"
+                    data-cc-status="{{ row.match_status }}"
+                    data-cc-label-target="{{ lbl_id }}"
+                    aria-label="Decision for {{ btx.tx_date }} {{ btx.description }}">
+                    <option value="skip" {% if row.suggested_action == 'skip' %}selected{% endif %}>— Skip for now —</option>
+                    <option value="exclude" {% if row.suggested_action == 'exclude' %}selected{% endif %}>Exclude as Transfer</option>
+                    <option value="count_discretionary">Count as Spending (Discretionary)</option>
+                    <option value="count_fixed">Count as Spending (Fixed)</option>
+                    <option value="count_maybe">Count as Spending (Maybe)</option>
+                  </select>
+                  <input id="{{ lbl_id }}" class="tx-input cc-label-input" type="text"
+                    name="cc_label" value="{{ row.default_card_label }}"
+                    placeholder="Category label" hidden>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endfor %}
+
+      <div class="actions mt-06">
+        <button type="submit" class="small">Save &amp; Apply Decisions</button>
+      </div>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+{% if unreviewed_groups %}
+<details id="quick-triage" class="section-card" {% if keep_triage_open %}open{% endif %}>
+  <summary>
+    <span>Quick Review — Top Merchants (Batch Save &amp; Apply)</span>
+    <span class="badge badge-err">{{ plural(unreviewed_groups | length, 'recurring group') }}</span>
+  </summary>
+  <div class="section-body">
+    <form method="post" action="/expenses/transactions/quick-triage/apply-all">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="return_qs" value="{{ return_qs }}">
+      <div class="dc-banner-row mb-075">
+        <p class="muted m-0">
+          Pick categories for one or multiple merchants below, then click
+          <strong>Save &amp; Apply All Filled</strong> (panel stays open until you finish).
+        </p>
+        <button type="submit" class="small">Save &amp; Apply All Filled</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Pattern to Match (Editable)</th>
+              <th>Bank</th>
+              <th class="num">Rows</th>
+              <th class="num">Total USD</th>
+              <th>Assign Category</th>
+              <th>Spend Bucket</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for g in unreviewed_groups %}
+            <tr>
+              <td>
+                <input type="hidden" name="qt_source_bank" value="{{ g.source_bank }}">
+                <input type="hidden" name="qt_account_kind" value="{{ g.account_kind.value }}">
+                <input class="tx-comments" type="text" name="qt_pattern" value="{{ g.suggested_pattern }}" required>
+                <div class="muted row-note">{{ g.sample_description[:65] }}</div>
+              </td>
+              <td class="muted">{{ g.source_bank | label }}</td>
+              <td class="num"><strong>{{ g.tx_count }}</strong></td>
+              <td class="num"><strong>{{ g.total_withdrawals_usd | money }}</strong></td>
+              <td>
+                <select class="tx-select tx-cat-select" name="qt_expense_type" data-custom-cat-target="qt-custom-{{ loop.index }}">
+                  <option value="">— Skip row —</option>
+                  {% for cat in expense_type_options %}
+                  <option value="{{ cat }}">{{ cat }}</option>
+                  {% endfor %}
+                  <option value="__custom__">+ Custom category…</option>
+                </select>
+                <input id="qt-custom-{{ loop.index }}" class="tx-input tx-custom-cat" type="text" name="qt_expense_type_custom" placeholder="New category" hidden>
+              </td>
+              <td>
+                <select class="tx-select" name="qt_eligible_expense">
+                  <option value="">Auto from Category</option>
+                  {% for eo in rule_eligibility_options %}
+                  <option value="{{ eo.value }}">{{ eo.value }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td>
+                <button type="submit" class="secondary small">Save &amp; Apply</button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="actions mt-06">
+        <button type="submit" class="small">Save &amp; Apply All Filled</button>
+      </div>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+{% if split_target %}
+{% set split_total = split_target.withdrawals_usd if split_target.withdrawals_usd > 0 else split_target.deposits_usd %}
+<div class="card mb-125 card-accent" data-split-container="1" data-split-target="{{ split_total }}">
+  <h2>Split Transaction — {{ split_target.description }}</h2>
+  <p class="muted">
+    Date: <strong>{{ split_target.tx_date }}</strong> ·
+    Account: <strong>{{ split_target.account_name }}</strong> ·
+    Parent Amount: <strong>{{ split_total | money }}</strong> ·
+    <span data-split-remaining="1" class="badge">Remaining: {{ split_total | money }}</span>
+  </p>
+  <form method="post" action="/expenses/transactions/{{ split_target.id }}/split">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="return_qs" value="{{ return_qs }}">
+    <div class="split-parts-list" data-split-parts="1">
+      <div class="split-part-row">
+        <label>Part Amount (USD)
+          <input type="text" name="part_amount_usd" data-split-amt="1" placeholder="e.g. 120.00" required>
+        </label>
+        <label>Expense Type
+          <input type="text" name="part_expense_type" list="expense-type-list" value="{{ split_target.expense_type }}" placeholder="e.g. Groceries">
+        </label>
+        <label>Spend Type
+          <select name="part_eligible_expense">
+            {% for eo in eligibility_options %}
+            <option value="{{ eo.value }}" {% if eo.value == 'Discretionary' %}selected{% endif %}>{{ eo.value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Comments
+          <input type="text" name="part_comments" placeholder="Optional note">
+        </label>
+        <button type="button" class="danger small" data-split-remove="1">Remove</button>
+      </div>
+      <div class="split-part-row">
+        <label>Part Amount (USD)
+          <input type="text" name="part_amount_usd" data-split-amt="1" placeholder="e.g. 80.00" required>
+        </label>
+        <label>Expense Type
+          <input type="text" name="part_expense_type" list="expense-type-list" placeholder="e.g. Home Maintenance">
+        </label>
+        <label>Spend Type
+          <select name="part_eligible_expense">
+            {% for eo in eligibility_options %}
+            <option value="{{ eo.value }}" {% if eo.value == 'Discretionary' %}selected{% endif %}>{{ eo.value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Comments
+          <input type="text" name="part_comments" placeholder="Optional note">
+        </label>
+        <button type="button" class="danger small" data-split-remove="1">Remove</button>
+      </div>
+    </div>
+    <div class="actions mt-06">
+      <button type="button" class="secondary small" data-split-add="1">+ Add Split Part</button>
+      <button type="submit">Commit Exact Split</button>
+      <a class="btn btn-secondary" href="/expenses/transactions{% if return_qs %}?{{ return_qs }}{% endif %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+{% if rule_source_tx %}
+<div class="card mb-125 card-accent">
+  <h2>Save as Auto-Rule (from Transaction)</h2>
+  <p class="muted">
+    Source: <strong>{{ rule_source_tx.description }}</strong> ({{ rule_source_tx.source_bank | label }} · {{ rule_source_tx.tx_date }})
+  </p>
+  <form method="post" action="/expenses/transactions/save-rule">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="return_qs" value="{{ return_qs }}">
+    <div class="form-grid">
+      <label>Rule Name
+        <input type="text" name="name" value="{{ rule_source_tx.description[:40] }}" required>
+      </label>
+      <label>Pattern (Contains)
+        <input type="text" name="pattern" value="{{ rule_source_tx.description[:80] }}" required>
+      </label>
+      <label>Priority
+        <input type="number" name="priority" min="1" max="9999" value="80" required>
+      </label>
+      <label>Institution Scope (optional)
+        <input type="text" name="source_bank" value="{{ rule_source_tx.source_bank }}">
+      </label>
+      <label>Account Type Scope
+        <select name="account_kind">
+          <option value="">Any</option>
+          {% for ak in account_kinds %}
+          <option value="{{ ak.value }}" {% if rule_source_tx.account_kind == ak %}selected{% endif %}>{{ ak | label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Direction
+        <select name="direction">
+          <option value="withdrawal" {% if rule_source_tx.withdrawals_usd > 0 %}selected{% endif %}>Withdrawal</option>
+          <option value="deposit" {% if rule_source_tx.withdrawals_usd == 0 and rule_source_tx.deposits_usd > 0 %}selected{% endif %}>Deposit</option>
+          <option value="both">Both</option>
+        </select>
+      </label>
+      {% set src_amt = rule_source_tx.withdrawals_usd if rule_source_tx.withdrawals_usd > 0 else rule_source_tx.deposits_usd %}
+      <label>Min Amount USD (optional)
+        <input type="text" name="min_amount_usd" placeholder="e.g. {{ src_amt }} (blank = any)">
+      </label>
+      <label>Max Amount USD (optional)
+        <input type="text" name="max_amount_usd" placeholder="e.g. {{ src_amt }} (blank = any)">
+      </label>
+      <label>Expense Type
+        <input type="text" name="expense_type" list="expense-type-list" value="{{ rule_source_tx.expense_type }}" placeholder="e.g. Utilities + Insurance">
+      </label>
+      <label>Spend Type
+        <select name="eligible_expense">
+          <option value="">— Auto from Category —</option>
+          {% for eo in rule_eligibility_options %}
+          <option value="{{ eo.value }}" {% if rule_source_tx.eligible_expense == eo %}selected{% endif %}>{{ eo.value }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions">
+      <label class="check-row">
+        <input type="checkbox" name="apply_now" value="true" checked>
+        Apply immediately to matching unreviewed transactions
+      </label>
+      <label class="check-row">
+        <input type="checkbox" name="is_cc_autopay_rule" value="true">
+        Checking CC Autopay rule (Double-Count Guard)
+      </label>
+    </div>
+    <button type="submit">Save Auto-Rule</button>
+    <a class="btn btn-secondary" href="/expenses/transactions{% if return_qs %}?{{ return_qs }}{% endif %}">Cancel</a>
+  </form>
+</div>
+{% endif %}
+
+<div id="tx-grid" class="quick-chips" aria-label="Quick transaction filters">
+  <span class="muted">Quick Filters:</span>
+  <a class="chip {% if not selected_eligible and not selected_expense_type and not selected_direction %}is-active{% endif %}" href="/expenses/transactions?year={{ selected_year }}">All</a>
+  <a class="chip {% if selected_eligible == 'Unreviewed' %}is-active{% elif unreviewed_count > 0 %}chip-err{% endif %}" href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Unreviewed">Needs Review ({{ unreviewed_count }})</a>
+  <a class="chip {% if selected_eligible == 'FlaggedDoubleCount' %}is-active{% elif active_dc_summaries %}chip-warn{% endif %}" href="/expenses/transactions?year={{ selected_year }}&amp;eligible=FlaggedDoubleCount">Flagged CC</a>
+  <a class="chip {% if selected_expense_type == '__uncategorized__' %}is-active{% endif %}" href="/expenses/transactions?year={{ selected_year }}&amp;expense_type=__uncategorized__">Uncategorized</a>
+  <a class="chip {% if selected_eligible == 'Confirmed' %}is-active{% endif %}" href="/expenses/transactions?year={{ selected_year }}&amp;eligible=Confirmed">Total Spend (Fixed + Flexible)</a>
+  <a class="chip {% if selected_eligible == 'NotExcluded' %}is-active{% endif %}" href="/expenses/transactions?year={{ selected_year }}&amp;eligible=NotExcluded">All Except Excluded</a>
+  <a class="chip {% if selected_direction == 'deposit' %}is-active{% endif %}" href="/expenses/transactions?year={{ selected_year }}&amp;direction=deposit">Inflows &amp; Refunds</a>
+</div>
+
+<form method="get" action="/expenses/transactions" class="row" data-auto-submit="select">
+  {% if active_sort != 'date' or active_dir != 'desc' %}
+  <input type="hidden" name="sort" value="{{ active_sort }}">
+  <input type="hidden" name="dir" value="{{ active_dir }}">
+  {% endif %}
+  <label>Year
+    <select name="year">
+      <option value="all" {% if selected_year == 'all' %}selected{% endif %}>All Years</option>
+      {% for yr in years %}
+      <option value="{{ yr }}" {% if selected_year == (yr | string) %}selected{% endif %}>{{ yr }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Institution
+    <select name="bank">
+      <option value="">All Banks/Cards</option>
+      {% for b in banks %}
+      <option value="{{ b }}" {% if selected_bank == b %}selected{% endif %}>{{ b | label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Kind
+    <select name="account_kind">
+      <option value="">Bank + Card</option>
+      {% for ak in account_kinds %}
+      <option value="{{ ak.value }}" {% if selected_account_kind == ak.value %}selected{% endif %}>{{ ak | label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Category
+    <select name="expense_type">
+      <option value="">All Categories</option>
+      <option value="__uncategorized__" {% if selected_expense_type == '__uncategorized__' %}selected{% endif %}>(Uncategorized)</option>
+      {% for node in category_tree_nodes %}
+      <option value="{{ node.name }}" {% if selected_expense_type | lower == node.name | lower %}selected{% endif %}>{{ '— ' * node.depth }}{{ node.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Spend Bucket
+    <select name="eligible">
+      <option value="">All Spend Buckets</option>
+      <option value="Unreviewed" {% if selected_eligible == 'Unreviewed' %}selected{% endif %}>Needs Review</option>
+      <option value="Fixed" {% if selected_eligible == 'Fixed' %}selected{% endif %}>Fixed</option>
+      <option value="Discretionary" {% if selected_eligible == 'Discretionary' %}selected{% endif %}>Flexible</option>
+      <option value="Confirmed" {% if selected_eligible == 'Confirmed' %}selected{% endif %}>Total Spend (Fixed + Flexible)</option>
+      <option value="Maybe" {% if selected_eligible == 'Maybe' %}selected{% endif %}>Maybe</option>
+      <option value="UpperBound" {% if selected_eligible == 'UpperBound' %}selected{% endif %}>Max Spend (Fixed + Flexible + Maybe)</option>
+      <option value="Excluded" {% if selected_eligible == 'Excluded' %}selected{% endif %}>Excluded</option>
+      <option value="FlaggedDoubleCount" {% if selected_eligible == 'FlaggedDoubleCount' %}selected{% endif %}>Flagged Double-Count</option>
+      <optgroup label="Exclude Spend Bucket (Negative Filters)">
+        <option value="NotExcluded" {% if selected_eligible == 'NotExcluded' %}selected{% endif %}>All Except Excluded</option>
+        <option value="NotFixed" {% if selected_eligible == 'NotFixed' %}selected{% endif %}>All Except Fixed</option>
+        <option value="NotDiscretionary" {% if selected_eligible == 'NotDiscretionary' %}selected{% endif %}>All Except Flexible</option>
+        <option value="NotMaybe" {% if selected_eligible == 'NotMaybe' %}selected{% endif %}>All Except Maybe</option>
+        <option value="NotUnreviewed" {% if selected_eligible == 'NotUnreviewed' %}selected{% endif %}>All Except Needs Review</option>
+      </optgroup>
+    </select>
+  </label>
+  <label>Direction
+    <select name="direction">
+      <option value="">All</option>
+      <option value="withdrawal" {% if selected_direction == 'withdrawal' %}selected{% endif %}>Outflows</option>
+      <option value="deposit" {% if selected_direction == 'deposit' %}selected{% endif %}>Inflows / Credits</option>
+    </select>
+  </label>
+  <label>From
+    <input type="date" name="date_from" value="{{ date_from }}" data-tx-date-filter="1">
+  </label>
+  <label>To
+    <input type="date" name="date_to" value="{{ date_to }}" data-tx-date-filter="1">
+  </label>
+  <label>Min $
+    <input class="tx-amt-filter" type="text" name="min_amt" value="{{ min_amt }}" placeholder="e.g. 50">
+  </label>
+  <label>Max $
+    <input class="tx-amt-filter" type="text" name="max_amt" value="{{ max_amt }}" placeholder="e.g. 500">
+  </label>
+  {% if saved_trips %}
+  <label>Trip
+    <select name="trip" data-tx-trip-filter="1">
+      <option value="">All Transactions</option>
+      {% for t in saved_trips %}
+      <option value="{{ t.id }}" {% if selected_trip == t.id %}selected{% endif %}>{{ t.name }} ({{ t.start_date }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% if all_tags %}
+  <label>Tag
+    <select name="tag">
+      <option value="">All Tags</option>
+      {% for tg in all_tags %}
+      <option value="{{ tg }}" {% if selected_tag == tg %}selected{% endif %}>#{{ tg }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>Search
+    <input type="text" id="tx-search-input" name="q" value="{{ search_q }}" placeholder="Merchant, statement, note, #tag...">
+  </label>
+  <label>Rows
+    <select name="per_page">
+      {% for sz in [50, 100, 250, 500] %}
+      <option value="{{ sz }}" {% if per_page == sz %}selected{% endif %}>{{ sz }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="small">Filter</button>
+  <a class="btn btn-secondary btn-small" href="/expenses/transactions?year=all">Reset</a>
+</form>
+
+{% if selected_cat_has_children %}
+<div class="cat-filter-note">
+  {% if not exact_cat_only %}
+  <span>
+    Showing <strong>{{ selected_expense_type }}</strong> and
+    <strong>{{ plural(included_subcategories | length, 'subcategory') }}</strong>
+    ({{ included_subcategories[:6] | join(', ') }}{% if included_subcategories | length > 6 %}, …{% endif %}).
+  </span>
+  <a class="btn btn-secondary btn-small" href="/expenses/transactions?{{ exact_toggle_qs }}">Exact Category Only</a>
+  {% else %}
+  <span>Showing exact <strong>{{ selected_expense_type }}</strong> transactions only.</span>
+  <a class="btn btn-secondary btn-small" href="/expenses/transactions?{{ exact_toggle_qs }}">Include Subcategories</a>
+  {% endif %}
+</div>
+{% endif %}
+
+<datalist id="expense-type-list">
+  {% for cat in expense_type_options %}<option value="{{ cat }}">{% endfor %}
+</datalist>
+<datalist id="deposit-type-list">
+  {% for cat in deposit_type_options %}<option value="{{ cat }}">{% endfor %}
+</datalist>
+
+{% if rows %}
+<form id="bulk-tx-form" method="post" action="/expenses/transactions/bulk" class="bulk-bar" data-ajax-bulk="1">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+  <input type="hidden" name="return_qs" value="{{ return_qs }}">
+  <span class="badge badge-info" id="bulk-selected-count">0 selected</span>
+  <label class="bulk-field">Bulk Category
+    <select name="bulk_expense_type" data-custom-cat-target="bulk-cat-custom">
+      <option value="">— Keep —</option>
+      {% for cat in expense_type_options %}
+      <option value="{{ cat }}">{{ cat }}</option>
+      {% endfor %}
+      <option value="__custom__">+ Custom category…</option>
+    </select>
+    <input id="bulk-cat-custom" class="tx-input tx-custom-cat" type="text" name="bulk_expense_type_custom" placeholder="New category" hidden>
+  </label>
+  <label class="bulk-field">Bulk Spend Bucket
+    <select name="bulk_eligible_expense">
+      <option value="">— Keep —</option>
+      {% for eo in eligibility_options %}
+      <option value="{{ eo.value }}">{{ eo.value | bucket }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit" name="bulk_action" value="tag" class="small">Apply to Selected</button>
+  <button type="submit" name="bulk_action" value="mark_refund" class="secondary small">Mark Refund Offset</button>
+  <button type="submit" name="bulk_action" value="clear_refund" class="secondary small">Clear Refund</button>
+  <button type="submit" name="bulk_action" value="delete" class="danger small" data-confirm-click="Delete all selected transactions permanently?">Delete Selected</button>
+  <span id="bulk-status-msg" class="tx-save-status" aria-live="polite"></span>
+</form>
+
+{# Valid HTML5: render per-row inline save forms outside <table> and bind inputs via form="txf-..." #}
+<div class="sr-forms" hidden>
+  {% for tx in rows %}
+  <form id="txf-{{ tx.id }}" method="post" action="/expenses/transactions/{{ tx.id }}/update">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="return_qs" value="{{ return_qs }}">
+  </form>
+  {% endfor %}
+</div>
+
+<div class="kb-hint-bar" aria-label="Keyboard shortcuts">
+  <span>Shortcuts:</span>
+  <span><kbd>j</kbd>/<kbd>k</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> navigate rows</span>
+  <span><kbd>c</kbd> category</span>
+  <span><kbd>s</kbd> spend bucket</span>
+  <span><kbd>/</kbd> search</span>
+</div>
+
+<div class="table-wrap mb-1">
+  <table class="server-sortable tx-grid-table"
+    data-csrf-token="{{ csrf_token(request) }}"
+    data-return-qs="{{ return_qs }}"
+    data-category-defaults="{{ category_default_buckets | tojson }}">
+    <thead>
+      <tr>
+        <th data-nosort="1"><input type="checkbox" aria-label="Select all rows" data-select-all="tx_ids"></th>
+        <th {% if sort_links.date.aria_sort %}aria-sort="{{ sort_links.date.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.date.href }}">Date</a></th>
+        <th {% if sort_links.account.aria_sort %}aria-sort="{{ sort_links.account.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.account.href }}">Bank / Account</a></th>
+        <th {% if sort_links.description.aria_sort %}aria-sort="{{ sort_links.description.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.description.href }}">Merchant / Statement</a></th>
+        <th class="num" {% if sort_links.amount.aria_sort %}aria-sort="{{ sort_links.amount.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.amount.href }}">Amount</a></th>
+        <th {% if sort_links.expense_type.aria_sort %}aria-sort="{{ sort_links.expense_type.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.expense_type.href }}">Category / Income</a></th>
+        <th {% if sort_links.eligible.aria_sort %}aria-sort="{{ sort_links.eligible.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.eligible.href }}">Spend Bucket</a></th>
+        <th {% if sort_links.comments.aria_sort %}aria-sort="{{ sort_links.comments.aria_sort }}"{% endif %}><a class="sort-link" href="{{ sort_links.comments.href }}">Notes</a></th>
+        <th data-nosort="1">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tx in rows %}
+      {% set is_flagged = tx.id in flagged_tx_ids %}
+      {% set is_deposit = tx.deposits_usd > 0 %}
+      {% set signed_amount = tx.deposits_usd if is_deposit else (0 - tx.withdrawals_usd) %}
+      <tr class="tx-data-row {% if is_flagged %}row-warn{% endif %}" data-tx-id="{{ tx.id }}" data-tx-direction="{{ 'deposit' if is_deposit else 'withdrawal' }}">
+        <td>
+          <input type="checkbox" name="tx_ids" value="{{ tx.id }}" form="bulk-tx-form" aria-label="Select {{ tx.description }}">
+        </td>
+        <td class="tx-date-cell">{{ tx.tx_date }}</td>
+        <td class="tx-acct-cell">
+          <div><strong>{{ tx.account_name }}</strong></div>
+          <div class="muted row-note">{{ tx.source_bank | label }}</div>
+        </td>
+        <td class="tx-desc-cell">
+          {% set clean_merch = tx | merchant %}
+          <div class="tx-merchant-title">{{ clean_merch }}</div>
+          {% if clean_merch | lower != tx.description | lower %}
+          <div class="tx-statement-raw" title="Original statement text">{{ tx.description }}</div>
+          {% endif %}
+          <div class="tx-meta-badges">
+            {% for tg in tx.tags | tags_list %}
+            <a class="tag-pill" href="/expenses/transactions?year={{ selected_year }}&amp;tag={{ tg | urlencode }}">#{{ tg }}</a>
+            {% endfor %}
+            {% if tx.issuer_category %}<span class="badge badge-muted">{{ tx.issuer_category }}</span>{% endif %}
+            {% if tx.parent_tx_id %}<span class="badge badge-info">Split</span>{% endif %}
+            {% if tx.is_refund_offset %}<span class="badge badge-ok" data-refund-badge="1">Refund Offset</span>{% endif %}
+            {% if is_flagged %}<span class="badge badge-err">Possible Double-Count</span>{% endif %}
+            {% if tx.double_count_status == 'matched_cc_payment' %}<span class="badge badge-ok">Matched CC Transfer</span>{% endif %}
+            {% if tx.double_count_status == 'excluded_cc_autopay' %}<span class="badge badge-muted">Excluded CC Autopay</span>{% endif %}
+          </div>
+        </td>
+        <td class="num tx-amt-cell {% if is_deposit %}gain{% endif %}" data-sort="{{ signed_amount }}">
+          {% if is_deposit %}
+          <strong>+{{ tx.deposits_usd | money }}</strong>
+          {% if tx.withdrawals_usd > 0 %}<div class="muted row-note">−{{ tx.withdrawals_usd | money }}</div>{% endif %}
+          {% elif tx.withdrawals_usd > 0 %}
+          <strong>{{ tx.withdrawals_usd | money }}</strong>
+          {% else %}
+          <span class="muted">—</span>
+          {% endif %}
+        </td>
+        <td class="tx-type-cell">
+          <select class="tx-select tx-cat-select" name="expense_type" form="txf-{{ tx.id }}" data-custom-cat-target="cat-custom-{{ tx.id }}" aria-label="Expense type for {{ tx.description }}">
+            <option value="" {% if not tx.expense_type %}selected{% endif %}>— Select —</option>
+            {% for cat in expense_type_options %}
+            <option value="{{ cat }}" {% if tx.expense_type == cat %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+            <option value="__custom__">+ Custom category…</option>
+          </select>
+          <input id="cat-custom-{{ tx.id }}" class="tx-input tx-custom-cat" type="text" name="expense_type_custom" form="txf-{{ tx.id }}" placeholder="New category" hidden>
+          {% if is_deposit %}
+          <div class="tx-deposit-controls">
+            <div class="tx-deposit-row">
+              <input class="tx-input tx-input-sm" type="text" name="deposit_type" list="deposit-type-list" value="{{ tx.deposit_type }}" form="txf-{{ tx.id }}" placeholder="Deposit type">
+              <select class="tx-select tx-select-sm" name="eligible_deposit" form="txf-{{ tx.id }}" aria-label="Eligible deposit">
+                {% for deo in deposit_eligibility_options %}
+                <option value="{{ deo.value }}" {% if tx.eligible_deposit == deo %}selected{% endif %}>{{ deo.value or '—' }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <label class="check-row tx-mini-check">
+              <input type="checkbox" name="is_refund_offset" value="true" form="txf-{{ tx.id }}" {% if tx.is_refund_offset %}checked{% endif %}>
+              Refund offset
+            </label>
+          </div>
+          {% else %}
+          <input type="hidden" name="deposit_type" value="{{ tx.deposit_type }}" form="txf-{{ tx.id }}">
+          <input type="hidden" name="eligible_deposit" value="{{ tx.eligible_deposit.value }}" form="txf-{{ tx.id }}">
+          {% endif %}
+        </td>
+        <td class="tx-spend-cell">
+          <select class="tx-select tx-elig-{{ tx.eligible_expense.value | lower }}" name="eligible_expense" form="txf-{{ tx.id }}" aria-label="Spend bucket for {{ tx.description }}">
+            {% for eo in eligibility_options %}
+            <option value="{{ eo.value }}" {% if tx.eligible_expense == eo %}selected{% endif %}>{{ eo.value | bucket }}</option>
+            {% endfor %}
+          </select>
+        </td>
+        <td class="tx-comments-cell">
+          <input class="tx-comments" type="text" name="comments" value="{{ tx.comments }}" form="txf-{{ tx.id }}" placeholder="Note">
+          <input class="tx-comments mt-025" type="text" name="tags" value="{{ tx.tags }}" form="txf-{{ tx.id }}" placeholder="#tags (comma-separated)" aria-label="Tags for {{ tx.description }}">
+        </td>
+        <td class="tx-actions-cell">
+          <span class="tx-row-status" data-row-status="{{ tx.id }}" aria-live="polite"></span>
+          <button type="submit" form="txf-{{ tx.id }}" class="small tx-save-btn">Save</button>
+          {% if tx.parent_tx_id %}
+          <form method="post" action="/expenses/transactions/{{ tx.parent_tx_id }}/unsplit" class="inline" data-confirm="Unsplit and restore the original parent transaction?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+            <input type="hidden" name="return_qs" value="{{ return_qs }}">
+            <button type="submit" class="secondary small">Unsplit</button>
+          </form>
+          {% else %}
+          <a class="btn btn-secondary btn-small" href="/expenses/transactions?{% if return_qs %}{{ return_qs }}&amp;{% endif %}split_tx={{ tx.id }}">Split</a>
+          {% endif %}
+          <a class="btn btn-secondary btn-small" href="/expenses/transactions?{% if return_qs %}{{ return_qs }}&amp;{% endif %}rule_from_tx={{ tx.id }}">Rule</a>
+          {% if is_flagged %}
+          <form method="post" action="/expenses/transactions/{{ tx.id }}/double-count/dismiss" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+            <input type="hidden" name="return_qs" value="{{ return_qs }}">
+            <button type="submit" class="secondary small">Keep</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if total_pages > 1 %}
+<div class="pagination mb-125">
+  {% if prev_qs %}
+  <a class="btn btn-secondary btn-small" href="/expenses/transactions?{{ prev_qs }}">← Previous</a>
+  {% endif %}
+  <span class="muted">Page {{ page }} of {{ total_pages }} ({{ total_count }} matching rows)</span>
+  {% if next_qs %}
+  <a class="btn btn-secondary btn-small" href="/expenses/transactions?{{ next_qs }}">Next →</a>
+  {% endif %}
+</div>
+{% endif %}
+
+{% else %}
+<div class="card mb-125">
+  {% if active_trip %}
+  <p class="muted m-0">
+    No transactions are tagged to <strong>{{ active_trip.name }}</strong> yet
+    (only rows tagged with <code>[Trip: {{ active_trip.name }}]</code> appear here).
+    <a href="/expenses/trips?trip={{ active_trip.id }}#trip-review">Review &amp; tag transactions for {{ active_trip.name }}</a>.
+  </p>
+  {% else %}
+  <p class="muted m-0">
+    No transactions match the current filter.
+    <a href="/expenses/import">Import a bank or credit-card CSV</a> or add a manual transaction below.
+  </p>
+  {% endif %}
+</div>
+{% endif %}
+
+<details class="section-card">
+  <summary><span>Add Manual Transaction (Cash / Off-Bank)</span></summary>
+  <div class="section-body">
+    <form method="post" action="/expenses/transactions/manual">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="return_qs" value="{{ return_qs }}">
+      <div class="form-grid">
+        <label>Date <input type="date" name="tx_date" required></label>
+        <label>Institution Slug <input type="text" name="source_bank" value="manual" required></label>
+        <label>Account Name <input type="text" name="account_name" value="Cash / Manual" required></label>
+        <label>Account Type
+          <select name="account_kind">
+            {% for ak in account_kinds %}
+            <option value="{{ ak.value }}">{{ ak | label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Description <input type="text" name="description" placeholder="e.g. Farmers Market Cash" required></label>
+        <label>Withdrawals (USD) <input type="text" name="withdrawals_usd" placeholder="0.00"></label>
+        <label>Deposits (USD) <input type="text" name="deposits_usd" placeholder="0.00"></label>
+        <label>Expense Type <input type="text" name="expense_type" list="expense-type-list" placeholder="e.g. Groceries"></label>
+        <label>Spend Type
+          <select name="eligible_expense">
+            {% for eo in eligibility_options %}
+            <option value="{{ eo.value }}" {% if eo.value == 'Discretionary' %}selected{% endif %}>{{ eo.value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Comments <input type="text" name="comments" placeholder="Optional note"></label>
+      </div>
+      <button type="submit">Add Transaction</button>
+    </form>
+  </div>
+</details>
+
+<div id="tx-floating-tray" class="tx-floating-tray" aria-live="polite" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('transactions.js') }}" defer></script>
+{% endblock %}
